@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141918">
+  <title>Dice RPG · Die Moosruine</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="rules.js"></script>
+  <script defer src="ruin.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div>
+        <p class="brand">Dice RPG</p>
+        <h1>Die Moosruine</h1>
+      </div>
+      <button id="restart" class="quiet" type="button" hidden>Neuer Versuch</button>
+    </header>
+    <div class="game">
+      <section class="scene" aria-label="Ruine">
+        <div class="map-frame">
+          <canvas id="map" width="288" height="192" aria-label="Karte der Moosruine"></canvas>
+          <div class="map-label" id="encounter">Erkundung</div>
+        </div>
+        <div class="scene-footer">
+          <p id="controls-help">Bewege dich mit WASD oder den Pfeiltasten.</p>
+          <div class="directions" aria-label="Bewegung">
+            <button type="button" data-move="left" aria-label="Links">←</button>
+            <button type="button" data-move="up" aria-label="Oben">↑</button>
+            <button type="button" data-move="down" aria-label="Unten">↓</button>
+            <button type="button" data-move="right" aria-label="Rechts">→</button>
+          </div>
+        </div>
+        <section class="chronicle" aria-labelledby="chronicle-title">
+          <h2 id="chronicle-title">Kampfverlauf</h2>
+          <ol id="log" aria-live="polite" aria-relevant="additions"></ol>
+        </section>
+      </section>
+      <aside class="panel" aria-label="Spielsteuerung">
+        <div class="vitals">
+          <div><label for="hero-hp">Du <span id="hero-text"></span></label><meter id="hero-hp" min="0"></meter></div>
+          <div><label for="enemy-hp">Steinwächter <span id="enemy-text"></span></label><meter id="enemy-hp" min="0"></meter></div>
+        </div>
+        <div class="step" id="step">
+          <p id="intent" class="intent" hidden></p>
+          <h2 id="stage" tabindex="-1"></h2>
+          <p id="instruction"></p>
+          <div id="actions" class="actions"></div>
+        </div>
+        <section class="die-area" aria-labelledby="die-title">
+          <h2 id="die-title">Dein W6</h2>
+          <ol id="faces" class="faces"></ol>
+        </section>
+        <label class="mode"><input id="physical" type="checkbox"> Mit echten Würfeln spielen</label>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
