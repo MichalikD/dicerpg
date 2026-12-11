@@ -24,7 +24,7 @@ const Ruin = (() => {
     return [".", "~"].includes(tiles[y]?.[x]);
   }
 
-  function paint(canvas, hero, showEnemy) {
+  function paint(canvas, hero, enemyCell, marks = {}) {
     const ctx = canvas.getContext("2d");
     function box(color, x, y, width, height) {
       ctx.fillStyle = color;
@@ -85,9 +85,24 @@ const Ruin = (() => {
       box("#ffd582", px, 24, 2, 4);
     }
 
-    if (showEnemy) {
-      const x = enemy.x * size + 8;
-      const y = enemy.y * size + 10;
+    for (const cell of marks.steps ?? []) {
+      box("#a7d6bb", cell.x * size + 6, cell.y * size + 12, 4, 2);
+    }
+    for (const cell of marks.path ?? []) {
+      box("#efbe72", cell.x * size + 4, cell.y * size + 4, 2, 2);
+      box("#efbe72", cell.x * size + 10, cell.y * size + 10, 2, 2);
+    }
+    for (const cell of marks.danger ?? []) {
+      const x = cell.x * size + 1;
+      const y = cell.y * size + 1;
+      box(marks.impact ? "#ffae6cb0" : "#c5544277", x, y, 14, 14);
+      ctx.strokeStyle = marks.impact ? "#ffc180" : "#f28a71";
+      ctx.strokeRect(x + 0.5, y + 0.5, 13, 13);
+    }
+
+    if (enemyCell) {
+      const x = enemyCell.x * size + 8;
+      const y = enemyCell.y * size + 10;
       box("#25322e", x - 10, y + 6, 20, 3);
       sprite([
         ".....CCCC.....", "....CAAAAC....", "...CAAAAABC...",
@@ -110,7 +125,20 @@ const Ruin = (() => {
     shade.addColorStop(0, "#101c1800");
     shade.addColorStop(1, "#101c188d");
     box(shade, 0, 0, canvas.width, canvas.height);
+
+    if (marks.feedback) {
+      const { target, indicator, kind } = marks.feedback;
+      const x = target.x * size + 8;
+      const y = target.y * size - 2;
+      ctx.font = "bold 8px monospace";
+      ctx.textAlign = "center";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#18201b";
+      ctx.strokeText(indicator, x, y);
+      ctx.fillStyle = kind === "hit" ? "#ffa984" : "#c3ebc8";
+      ctx.fillText(indicator, x, y);
+    }
   }
 
-  return { start, enemy, walkable, paint };
+  return { size, start, enemy, walkable, paint };
 })();

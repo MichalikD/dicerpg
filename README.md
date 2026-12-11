@@ -1,16 +1,19 @@
 # Dice RPG · Die Moosruine
 
-Ein kurzer 2D-Spielprototyp mit umbaubarem Fähigkeitswürfel.
+Ein kurzes 2D-Abenteuer mit einem umbaubaren Fähigkeitswürfel.
 
 ## Starten
 
-Lade das Repository herunter, entpacke es und öffne `index.html` im Browser. Das Spiel benötigt keine Installation, keinen Server und keine externen Abhängigkeiten. Es kann auch direkt über GitHub Pages aus dem Repository-Hauptverzeichnis bereitgestellt werden.
+[Die Moosruine auf GitHub Pages](https://michalikd.github.io/dicerpg/)
+
+Für Offline-Tests kannst du das Repository herunterladen, entpacken und `index.html` im Browser öffnen.
 
 ## Spielen
 
 - Gehe mit WASD, den Pfeiltasten oder den Richtungstasten auf dem Bildschirm zum Steinwächter.
-- Der W6 zeigt, welche Fähigkeit du in dieser Runde einsetzen kannst. Alternativ kannst du ausweichen oder einen schnellen Schlag für 2 Schaden nutzen.
-- Der W20 bestimmt, wie stark die Fähigkeit wirkt. Aktiviere **Mit echten Würfeln spielen**, um deine gewürfelten Augenzahlen einzugeben.
-- Nach dem ersten Sieg kannst du eine Würfelseite umbauen. Der Rückkampf startet mit denselben Lebenspunkten und Angriffen wie der erste Kampf.
+- Würfle den W6. Danach kannst du vor deiner Aktion ein Feld weit gehen. Du kannst dafür auch auf ein benachbartes Feld auf der Karte klicken.
+- Rote Felder zeigen den angekündigten Angriff. Gelbe Punkte zeigen den Weg des Wächters beim Ansturm. Wände und Säulen können die Sicht für Fernangriffe versperren.
+- Der W20 bestimmt, wie stark die gewürfelte Fähigkeit wirkt. Du kannst virtuell würfeln, die Ergebnisse beider echter Würfel eingeben oder nur den W20 von Hand würfeln.
+- Nach dem ersten Sieg kannst du eine Würfelseite umbauen. Im Rückkampf startest du wieder mit vollen Lebenspunkten auf demselben Feld.
 
 `rules.js` enthält die Kampfregeln, `ruin.js` zeichnet die Kachelkarte und ihre Figuren, und `game.js` verbindet beide mit der Oberfläche.
