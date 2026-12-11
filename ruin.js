@@ -80,7 +80,7 @@ const Ruin = (() => {
         { type: "chest", x: 2, y: 3 },
         { type: "enemy", id: "moosling", x: 6, y: 4, name: "Moosling", health: 13,
           initiative: 0, power: -1, hue: "moss", gold: 3 },
-        { type: "cache", x: 7, y: 2, guard: "moosling", rewards: ["iron", "renew"] },
+        { type: "cache", x: 7, y: 2, guard: "moosling", rewards: ["iron", "frost"] },
         { ...levels[0].objects.find(object => object.guardian), x: 14, y: 6 },
         { type: "exit", x: 16, y: 3 },
       ],

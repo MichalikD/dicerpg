@@ -5,7 +5,6 @@ const arena = get("map");
 const actions = get("actions");
 const faces = get("faces");
 const diceMode = get("dice-mode");
-const log = get("log");
 const directions = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 const keys = {
   arrowleft: "left", a: "left", arrowright: "right", d: "right",
@@ -25,7 +24,11 @@ const classes = [
   { name: "Brandwirker", faces: ["fire", "fire", "fire", "blade", "shield", "heal"],
     summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
 ];
-const shop = { copy: 4, abilities: ["blade", "fire", "shield", "heal"] };
+const shop = { copy: 4, abilities: ["blade", "fire", "shield", "heal"], finds: ["frost", "feint"] };
+
+function shopAbilities() {
+  return [...shop.abilities, shop.finds[floorIndex]];
+}
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const abilityCap = 6;
 let floorIndex = 0;
@@ -54,13 +57,6 @@ let inspectedFace = null;
 let feedback = null;
 let playback = null;
 
-function narrate(message) {
-  const entry = document.createElement("li");
-  entry.textContent = message;
-  log.append(entry);
-  log.scrollTop = log.scrollHeight;
-}
-
 const virtualRoll = sides => 1 + Math.floor(Math.random() * sides);
 
 function renderAfterAction() {
@@ -73,7 +69,7 @@ function startFight(opponent) {
   feedback = null;
   rerollTarget = null;
   clearRewardSelection();
-  narrate(`${opponent.name} stellt sich dir entgegen.`);
+
   renderAfterAction();
 }
 
@@ -85,7 +81,7 @@ function enterLevel() {
   cache = null;
   notice = "";
   journey = "explore";
-  narrate(`Du betrittst Ebene ${floorIndex + 1}: ${level.name}.`);
+
   renderAfterAction();
 }
 
@@ -112,7 +108,6 @@ function reset() {
   rerollTarget = null;
   journey = "class";
   clearRewardSelection();
-  log.replaceChildren();
   renderAfterAction();
 }
 
@@ -121,7 +116,7 @@ function beginRun(selectedClass) {
   collection = {};
   for (const id of deck) collection[id] = (collection[id] ?? 0) + 1;
   runLevels = Ruin.createRun();
-  narrate(`Du beginnst als ${selectedClass.name}.`);
+
   enterLevel();
 }
 
@@ -129,7 +124,7 @@ function collectAbility(id) {
   const count = collection[id] ?? 0;
   if (count >= abilityCap) return false;
   collection[id] = count + 1;
-  narrate(`${Rules.abilities[id].name} kommt in deine Sammlung (${collection[id]}/${abilityCap}).`);
+
   return true;
 }
 
@@ -140,12 +135,13 @@ function purchase(id) {
     gold -= item.price;
     inventory[id] = (inventory[id] ?? 0) + 1;
     boughtItems.add(id);
-    narrate(`${item.name} gekauft und eingepackt.`);
+    notice = `${item.name} gekauft und eingepackt.`;
   } else {
-    if (gold < shop.copy || !shop.abilities.includes(id) || !collectAbility(id)) return;
+    if (gold < shop.copy || !shopAbilities().includes(id) || !collectAbility(id)) return;
     gold -= shop.copy;
     inspectedAbility = id;
     inspectedFace = null;
+    notice = `${Rules.abilities[id].name} ist jetzt in deiner Sammlung.`;
   }
   renderAfterAction();
 }
@@ -171,7 +167,7 @@ function drinkPotion() {
   inventory.potion--;
   health += recovery;
   notice = `Du trinkst einen Heiltrank und erhältst ${recovery} LP zurück.`;
-  narrate(notice);
+
   renderAfterAction();
 }
 
@@ -246,11 +242,11 @@ function moveTo(next) {
     inventory[id] = (inventory[id] ?? 0) + 1;
     cleared.add(object);
     notice = `Du findest ${Rules.items[id].name}. Der Fund liegt jetzt in deiner Tasche.`;
-    narrate(notice);
+
   }
   if (object?.type === "inscription") {
     notice = object.text;
-    narrate(notice);
+
   }
   if (object?.type === "cache") {
     const guardDown = level.objects.some(item => item.id === object.guard && cleared.has(item));
@@ -258,7 +254,7 @@ function moveTo(next) {
       cache = object;
       journey = "reward";
       clearRewardSelection();
-      narrate("Du findest einen Waffenvorrat im Nordgang.");
+
       renderAfterAction();
       return;
     }
@@ -281,7 +277,7 @@ function upgrade({ stat, amount, label }) {
   stats[stat] += amount;
   if (stat === "life") health += amount;
   floorIndex++;
-  narrate(label);
+
   enterLevel();
 }
 
@@ -351,7 +347,7 @@ function rollControl(target, label, handler) {
 function commitRound(values) {
   if (!Rules.commitRoll(fight, values)) return;
   if (fight.veto || usableCombatItems().length) {
-    narrate(`W6 ${values.w6} · W20 ${values.w20}`);
+
     renderAfterAction();
   } else {
     resolve();
@@ -360,8 +356,7 @@ function commitRound(values) {
 
 function commitVeto(target, values) {
   if (!Rules.reroll(fight, target, values)) return;
-  const rolls = rollTargets[target].map(key => `W${Rules.dice[key]}: ${values[key]}`);
-  narrate(`Veto · ${rolls.join(", ")} neu geworfen.`);
+
   rerollTarget = null;
   if (usableCombatItems().length) renderAfterAction();
   else resolve();
@@ -378,35 +373,29 @@ async function resolve(itemId = null) {
   if (!result) return;
   if (itemId) inventory[itemId]--;
   rerollTarget = null;
-  const sequence = { round: result.round, frame: null };
+  const sequence = { round: result.round, frame: null, shown: result.before, impact: false };
   playback = sequence;
   for (const frame of result.frames) {
     sequence.frame = frame;
+    sequence.impact = false;
     render();
     await animateAction(sequence, frame);
     if (playback !== sequence) return;
   }
   playback = null;
   feedback = result;
-  narrate(result.player);
-  if (result.enemy) narrate(result.enemy);
+
   if (fight.phase === "reward") {
     gold += fight.opponent.gold;
-    narrate(`Sieg: +${fight.opponent.gold} Gold.`);
+
   }
   renderAfterAction();
 }
 
 function animateAction(sequence, frame) {
   const reduced = reducedMotion.matches;
-  const duration = reduced ? 130 : frame.actor ? 370 : 280;
-  if (frame.impactText && !reduced) {
-    get("battle-value").animate([
-      { opacity: 0, transform: "translateY(7px) scale(.9)" },
-      { opacity: 1, transform: "translateY(0) scale(1)" },
-      { opacity: 1, transform: "translateY(-8px) scale(1)" },
-    ], { duration, easing: "ease-out" });
-  }
+  const duration = reduced ? 570 : frame.actor ? 1040 : 810;
+  const impactAt = frame.actor ? 0.39 : 0.32;
   return new Promise(done => {
     let start;
     function draw(timestamp) {
@@ -416,10 +405,23 @@ function animateAction(sequence, frame) {
       }
       start ??= timestamp;
       const progress = Math.min(1, (timestamp - start) / duration);
+      if (!sequence.impact && progress >= impactAt) {
+        sequence.impact = true;
+        sequence.shown = frame;
+        render();
+        if (frame.impactText && !reduced) {
+          get("battle-value").animate([
+            { opacity: 0, transform: "translateY(7px) scale(.9)" },
+            { opacity: 1, transform: "translateY(0) scale(1)" },
+            { opacity: 1, transform: "translateY(-8px) scale(1)" },
+          ], { duration: Math.round(duration * (1 - impactAt)), easing: "ease-out" });
+        }
+      }
       if (!reduced && frame.actor) {
-        const impulse = Math.round(Math.sin(Math.PI * progress) * 15);
-        const pose = frame.actor === "hero" ? { hero: impulse, enemy: Math.ceil(impulse / 3) }
-          : { enemy: -impulse, hero: -Math.ceil(impulse / 3) };
+        const swing = progress < impactAt ? progress / impactAt : (1 - progress) / (1 - impactAt);
+        const impulse = Math.round(swing * 17);
+        const pose = frame.actor === "hero" ? { hero: impulse, enemy: sequence.impact ? Math.ceil(impulse / 3) : 0 }
+          : { enemy: -impulse, hero: sequence.impact ? -Math.ceil(impulse / 3) : 0 };
         Ruin.paintBattle(get("battle-art"), fight.opponent, false, floorIndex > 0, pose);
       }
       if (progress === 1) done();
@@ -504,8 +506,10 @@ function renderAbilityInspector() {
   const confirm = get("confirm-reward");
   const ability = Rules.abilities[inspectedAbility];
   panel.hidden = !ability;
-  confirm.hidden = !offeredAbilities().includes(rewardAbility);
-  confirm.disabled = !confirm.hidden && (collection[rewardAbility] ?? 0) >= abilityCap;
+  const shopPreview = journey === "shop" && inspectedAbility === rewardAbility && shopAbilities().includes(rewardAbility);
+  confirm.hidden = !shopPreview && !offeredAbilities().includes(rewardAbility);
+  const atCap = (collection[rewardAbility] ?? 0) >= abilityCap;
+  confirm.disabled = atCap || (shopPreview && gold < shop.copy);
   if (!ability) return;
   get("inspected-name").textContent = ability.name;
   get("inspected-detail").textContent = ability.detail;
@@ -521,8 +525,9 @@ function renderAbilityInspector() {
     tiers.append(row);
   });
   if (!confirm.hidden) {
-    confirm.textContent = confirm.disabled ? "Bereits sechs Kopien gesammelt"
-      : `${Rules.abilities[rewardAbility].name} aufnehmen`;
+    const name = Rules.abilities[rewardAbility].name;
+    confirm.textContent = atCap ? "Bereits sechs Kopien gesammelt"
+      : shopPreview ? `${name} kaufen · ${shop.copy} Gold` : `${name} aufnehmen`;
   }
 }
 
@@ -543,7 +548,7 @@ function render() {
   const phase = playback ? "resolving" : fight?.phase ?? journey;
   const inCombat = ["ability", "action", "resolving"].includes(phase);
   const frame = playback?.frame;
-  const displayed = frame ?? fight;
+  const displayed = playback?.shown ?? fight;
   const battle = get("battle");
   battle.hidden = !fight;
   get("map-frame").hidden = Boolean(fight);
@@ -563,14 +568,16 @@ function render() {
   const cue = get("battle-cue");
   const value = get("battle-value");
   cue.hidden = !frame;
-  cue.textContent = frame?.text ?? "";
-  value.hidden = !frame?.impactText;
+  cue.textContent = frame ? [frame.text, playback.impact ? frame.impactText : ""].filter(Boolean).join(" · ") : "";
+  value.hidden = !playback?.impact || !frame?.impactText;
   value.textContent = frame?.impactText ?? "";
   value.dataset.target = frame?.target ?? "";
   value.dataset.tone = frame?.tone ?? "";
-  get("map-event").hidden = Boolean(frame) || !feedback;
-  get("player-result").textContent = feedback ? `Letzter Zug · Runde ${feedback.round} · ${feedback.player}` : "";
-  get("enemy-result").textContent = feedback?.enemy ?? "";
+  get("map-event").hidden = !fight;
+  get("player-result").textContent = frame ? "" : feedback
+    ? `Letzter Zug · Runde ${feedback.round} · ${feedback.player}`
+    : `${fight?.opponent.name ?? ""} stellt sich dir entgegen.`;
+  get("enemy-result").textContent = frame ? "" : feedback?.enemy ?? "";
   setHealth("hero", displayed?.hero ?? health, stats.life);
   get("enemy-vitals").hidden = !fight;
   if (fight) {
@@ -596,6 +603,9 @@ function render() {
   burn.hidden = !(inCombat && displayed.burnTurns);
   burn.textContent = burn.hidden ? "" : `Brand · ${displayed.burnTurns} ${displayed.burnTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
   battleEffects.hidden = !inCombat;
+  const focus = get("focus-status");
+  focus.hidden = !(inCombat && displayed.focus);
+  focus.textContent = focus.hidden ? "" : `Vorbereitet · nächster Treffer +${displayed.focus}`;
   actions.replaceChildren();
   renderFaces();
   renderAbilityInspector();
@@ -612,7 +622,7 @@ function render() {
       showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
       break;
     case "resolving":
-      showStep(frame.text, frame.impactText);
+      showStep("", "");
       break;
     case "ability":
       showStep("W6 und W20", diceMode.value === "physical" ? "Wirf beide Würfel und trage beide Zahlen ein."
@@ -680,18 +690,24 @@ function render() {
       break;
     }
     case "shop": {
-      showStep("Händler", "Kaufe Items für unterwegs oder weitere Kopien für deinen W6.");
+      showStep("Händler", notice || "Kaufe Items für unterwegs oder weitere Kopien für deinen W6.");
       for (const [id, item] of Object.entries(Rules.items)) {
         const buyItem = button(`${item.name} einpacken · ${item.summary} · ${item.price} Gold`, () => purchase(id));
         if (boughtItems.has(id)) buyItem.textContent = `${item.name} verkauft`;
         buyItem.disabled = boughtItems.has(id) || gold < item.price;
         actions.append(buyItem);
       }
-      for (const id of shop.abilities) {
+      for (const id of shopAbilities()) {
         const count = collection[id] ?? 0;
-        const buy = button(`${Rules.abilities[id].name} kaufen · ${shop.copy} Gold · ${count}/${abilityCap}`, () => purchase(id));
-        buy.disabled = gold < shop.copy || count >= abilityCap;
-        actions.append(buy);
+        const offer = button(`${Rules.abilities[id].name} ansehen · ${shop.copy} Gold · ${count}/${abilityCap}`, () => {
+          rewardAbility = id;
+          inspectedAbility = id;
+          inspectedFace = null;
+          render();
+          get("inspected-name").scrollIntoView({ block: "nearest" });
+          get("confirm-reward").focus({ preventScroll: true });
+        });
+        actions.append(offer);
       }
       actions.append(button("Weiter zum Abstieg", () => {
         journey = "upgrade";
@@ -728,7 +744,8 @@ function render() {
 get("restart").addEventListener("click", reset);
 get("edit-deck").addEventListener("click", openDeck);
 get("confirm-reward").addEventListener("click", () => {
-  if (offeredAbilities().includes(rewardAbility) && collectAbility(rewardAbility)) finishReward();
+  if (journey === "shop" && inspectedAbility === rewardAbility) purchase(rewardAbility);
+  else if (offeredAbilities().includes(rewardAbility) && collectAbility(rewardAbility)) finishReward();
 });
 diceMode.addEventListener("change", () => {
   render();
