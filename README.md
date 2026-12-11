@@ -10,10 +10,9 @@ Für Offline-Tests kannst du das Repository herunterladen, entpacken und `index.
 
 ## Spielen
 
-- Gehe mit WASD, den Pfeiltasten oder den Richtungstasten auf dem Bildschirm zum Steinwächter.
-- Würfle den W6. Danach kannst du vor deiner Aktion ein Feld weit gehen. Du kannst dafür auch auf ein benachbartes Feld auf der Karte klicken.
-- Rote Felder zeigen den angekündigten Angriff. Gelbe Punkte zeigen den Weg des Wächters beim Ansturm. Wände und Säulen können die Sicht für Fernangriffe versperren.
-- Der W20 bestimmt, wie stark die gewürfelte Fähigkeit wirkt. Du kannst virtuell würfeln, die Ergebnisse beider echter Würfel eingeben oder nur den W20 von Hand würfeln.
-- Nach dem ersten Sieg kannst du eine Würfelseite umbauen. Im Rückkampf startest du wieder mit vollen Lebenspunkten auf demselben Feld.
+- Gehe mit WASD, den Pfeiltasten oder den Richtungstasten auf dem Bildschirm zum Steinwächter. Du kannst auch benachbarte Felder anklicken.
+- Im Kampf zeigt der Wächter seinen nächsten Angriff an. Der W6 wählt deine Fähigkeit, und du entscheidest zwischen dieser Fähigkeit und einer passenden Grundaktion.
+- Der W20 bestimmt, wie stark die Fähigkeit wirkt. Virtuelle W6 werden automatisch geworfen. Du kannst auch nur den W20 oder beide Würfel selbst werfen.
+- Nach dem ersten Sieg kannst du eine Würfelseite umbauen. Im Rückkampf starten beide mit vollen Lebenspunkten.
 
 `rules.js` enthält die Kampfregeln, `ruin.js` zeichnet die Kachelkarte und ihre Figuren, und `game.js` verbindet beide mit der Oberfläche.
