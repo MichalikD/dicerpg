@@ -162,7 +162,7 @@ const Ruin = (() => {
       { type: "inscription", x: 3, y: 8, text: "Das Siegel am Osttor gehört dem Wurzelkoloss." },
       { type: "enemy", x: 13, y: 5, name: "Wurzelkoloss", health: 30, initiative: 2,
         power: 1, hue: "stone", gold: 10, guardian: true, boss: true,
-        attacks: ["light", "light", "heavy", "wait"] },
+        attacks: ["light", "ember", "heavy", "wait"] },
       { type: "exit", x: 16, y: 2 },
     ],
   };
