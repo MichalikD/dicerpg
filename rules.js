@@ -25,6 +25,19 @@ const Rules = (() => {
     renew: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung",
       detail: "Stellt sofort LP bis zum Maximum wieder her." },
   };
+  const items = {
+    potion: { name: "Heiltrank", heal: 8, price: 4, summary: "+8 LP" },
+    bomb: { name: "Glutbombe", damage: 4, price: 3, summary: "4 Schaden und 2 Brandschaden" },
+  };
+
+  function canUseItem(id, health, maxHealth, inCombat) {
+    return id === "potion" ? health < maxHealth : id === "bomb" && inCombat;
+  }
+
+  function potionRecovery(health, maxHealth) {
+    return Math.min(maxHealth - health, items.potion.heal);
+  }
+
   const attacks = {
     light: { name: "Hieb", damage: 4 },
     heavy: { name: "Wuchthieb", damage: 7 },
@@ -142,19 +155,65 @@ const Rules = (() => {
     ].filter(Boolean);
   }
 
-  function resolve(fight, random = Math.random) {
-    if (fight.phase !== "action") return null;
-    const { w6, w20 } = fight.roll;
+  function frame(fight, text, actor, target, impactText, tone) {
+    const { hero, enemy, armor, armorTurns, burnTurns } = fight;
+    return { hero, enemy, armor, armorTurns, burnTurns, text, actor, target, impactText, tone };
+  }
+
+  function resolve(fight, random = Math.random, itemId = null) {
+    if (fight.phase !== "action" && !(itemId && fight.phase === "ability")) return null;
+    if (itemId && !canUseItem(itemId, fight.hero, fight.stats.life, true)) return null;
+
+    const { w6, w20 } = fight.roll ?? {};
     const round = fight.turn;
-    const ability = abilityFor(fight);
-    const stagger = fight.faces[w6 - 1] === "blade" && w20 >= 16 ? effects.stagger : 0;
-    const player = `W6 ${w6} · W20 ${w20} · ${ability.name}: ${applyAbility(fight)}`;
-    const events = fight.enemy ? enemyTurn(fight, stagger) : [];
+    const ability = itemId ? null : abilityFor(fight);
+    const stagger = !itemId && fight.faces[w6 - 1] === "blade" && w20 >= 16 ? effects.stagger : 0;
+    const before = { hero: fight.hero, enemy: fight.enemy };
+    let player;
+    let actionText;
+    const skipped = itemId && fight.roll ? " · Wurf aufgegeben" : "";
+    if (itemId === "potion") {
+      const restored = potionRecovery(fight.hero, fight.stats.life);
+      fight.hero += restored;
+      player = `Heiltrank · ${restored} LP geheilt${skipped}`;
+      actionText = "Du trinkst einen Heiltrank";
+    } else if (itemId === "bomb") {
+      const damage = Math.min(fight.enemy, items.bomb.damage);
+      fight.enemy -= damage;
+      if (fight.enemy) fight.burnTurns = Math.max(1, fight.burnTurns);
+      player = `Glutbombe · ${damage} Schaden${skipped}`;
+      actionText = "Du wirfst eine Glutbombe";
+    } else {
+      actionText = ability.name;
+      player = `W6 ${w6} · W20 ${w20} · ${ability.name}: ${applyAbility(fight)}`;
+    }
+
+    const attacked = before.enemy !== fight.enemy;
+    const healed = fight.hero - before.hero;
+    const shielded = !itemId && ability.effect === "Rüstung";
+    const impactText = attacked ? `−${before.enemy - fight.enemy} LP`
+      : shielded ? `${fight.armor} Rüstung` : `+${healed} LP`;
+    const frames = [frame(fight, actionText, attacked ? "hero" : null,
+      attacked ? "enemy" : "hero", impactText, attacked ? "damage" : "support")];
+
+    const events = [];
+    if (fight.enemy) {
+      const previousHealth = fight.hero;
+      const previousArmor = fight.armor;
+      const attackedHero = fight.intent.damage > 0;
+      const response = enemyTurn(fight, stagger);
+      const lost = previousHealth - fight.hero;
+      events.push(...response);
+      frames.push(frame(fight, attackedHero ? fight.intent.name : response[0],
+        attackedHero ? "enemy" : null, "hero", lost ? `−${lost} LP`
+          : attackedHero ? (previousArmor ? "Geblockt" : "Abgewehrt") : "", lost ? "damage" : "support"));
+    }
     if (fight.hero && fight.enemy && fight.burnTurns) {
       fight.burnTurns--;
       const burn = Math.min(fight.enemy, effects.burnDamage);
       fight.enemy -= burn;
       events.push(`Brand: ${burn} Schaden`);
+      frames.push(frame(fight, "Brand", null, "enemy", `−${burn} LP`, "burn"));
     }
 
     if (!fight.enemy) {
@@ -168,9 +227,9 @@ const Rules = (() => {
       fight.roll = null;
       fight.intent = chooseIntent(fight.opponent, random);
     }
-    return { player, enemy: events.join(" · "), face: w6, round };
+    return { player, enemy: events.join(" · "), face: itemId ? null : w6, round, frames };
   }
 
   return { baseStats, initialFaces, dice, abilities, beginFight, validRoll, commitRoll,
-    reroll, abilityFor, rolledAmount, resolve, impact };
+    reroll, abilityFor, rolledAmount, resolve, impact, items, canUseItem, potionRecovery };
 })();

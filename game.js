@@ -25,7 +25,8 @@ const classes = [
   { name: "Brandwirker", faces: ["fire", "fire", "fire", "blade", "shield", "heal"],
     summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
 ];
-const shop = { potion: 4, heal: 8, copy: 4, abilities: ["blade", "fire", "shield", "heal"] };
+const shop = { copy: 4, abilities: ["blade", "fire", "shield", "heal"] };
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const abilityCap = 6;
 let floorIndex = 0;
 let runLevels = [];
@@ -34,7 +35,8 @@ let hero = { ...level.start };
 let stats = { ...Rules.baseStats };
 let health = stats.life;
 let gold = 0;
-let potionBought = false;
+let boughtItems = new Set();
+let inventory = {};
 let deck = [...Rules.initialFaces];
 let collection = {};
 let selectedSlot = null;
@@ -50,6 +52,7 @@ let rewardAbility = null;
 let inspectedAbility = null;
 let inspectedFace = null;
 let feedback = null;
+let playback = null;
 
 function narrate(message) {
   const entry = document.createElement("li");
@@ -97,7 +100,9 @@ function reset() {
   known = new Set();
   cleared = new Set();
   notice = "";
-  potionBought = false;
+  boughtItems = new Set();
+  inventory = {};
+  playback = null;
   deck = [...Rules.initialFaces];
   collection = {};
   selectedSlot = null;
@@ -129,13 +134,13 @@ function collectAbility(id) {
 }
 
 function purchase(id) {
-  if (id === "potion") {
-    if (potionBought || gold < shop.potion || health === stats.life) return;
-    const recovery = Math.min(stats.life - health, shop.heal);
-    gold -= shop.potion;
-    health += recovery;
-    potionBought = true;
-    narrate(`Heiltrank gekauft. Du erhältst ${recovery} LP zurück.`);
+  const item = Rules.items[id];
+  if (item) {
+    if (boughtItems.has(id) || gold < item.price) return;
+    gold -= item.price;
+    inventory[id] = (inventory[id] ?? 0) + 1;
+    boughtItems.add(id);
+    narrate(`${item.name} gekauft und eingepackt.`);
   } else {
     if (gold < shop.copy || !shop.abilities.includes(id) || !collectAbility(id)) return;
     gold -= shop.copy;
@@ -143,6 +148,51 @@ function purchase(id) {
     inspectedFace = null;
   }
   renderAfterAction();
+}
+
+function usableCombatItems() {
+  if (playback || !["ability", "action"].includes(fight?.phase)) return [];
+  return Object.keys(inventory).filter(id => inventory[id] &&
+    Rules.canUseItem(id, fight.hero, stats.life, true));
+}
+
+function renderItemActions() {
+  for (const id of usableCombatItems()) {
+    const item = Rules.items[id];
+    const use = button(`${item.name} einsetzen (${inventory[id]}) · ${item.summary}`, () => resolve(id));
+    use.className = "item-action";
+    actions.append(use);
+  }
+}
+
+function drinkPotion() {
+  if (fight || !inventory.potion || health === stats.life) return;
+  const recovery = Rules.potionRecovery(health, stats.life);
+  inventory.potion--;
+  health += recovery;
+  notice = `Du trinkst einen Heiltrank und erhältst ${recovery} LP zurück.`;
+  narrate(notice);
+  renderAfterAction();
+}
+
+function renderInventory() {
+  const panel = get("inventory");
+  const list = get("inventory-items");
+  const entries = Object.entries(inventory).filter(([, count]) => count > 0);
+  panel.hidden = !entries.length || journey === "class";
+  list.replaceChildren();
+  for (const [id, count] of entries) {
+    const item = Rules.items[id];
+    if (!fight && id === "potion" && (journey === "explore" || journey === "shop")) {
+      const use = button(`Heiltrank trinken (${count}) · ${item.summary}`, drinkPotion);
+      use.disabled = health === stats.life;
+      list.append(use);
+    } else {
+      const info = document.createElement("span");
+      info.textContent = `${count}× ${item.name} · ${item.summary}`;
+      list.append(info);
+    }
+  }
 }
 
 function openDeck() {
@@ -192,15 +242,11 @@ function moveTo(next) {
   notice = "";
   hero = next;
   if (object?.type === "chest") {
-    const restored = Math.min(7, stats.life - health);
-    if (restored) {
-      health += restored;
-      cleared.add(object);
-      notice = `In der Truhe findest du einen Trank. Du gewinnst ${restored} LP zurück.`;
-      narrate(notice);
-    } else {
-      notice = "In der Truhe liegt ein Heiltrank. Du kannst ihn später holen.";
-    }
+    const id = object.item ?? "potion";
+    inventory[id] = (inventory[id] ?? 0) + 1;
+    cleared.add(object);
+    notice = `Du findest ${Rules.items[id].name}. Der Fund liegt jetzt in deiner Tasche.`;
+    narrate(notice);
   }
   if (object?.type === "inscription") {
     notice = object.text;
@@ -222,7 +268,7 @@ function moveTo(next) {
     if (!exitUnlocked()) {
       notice = "Der Ausgang ist versiegelt. Besiege den Wächter dieser Ebene.";
     } else {
-      potionBought = false;
+      boughtItems = new Set();
       journey = floorIndex + 1 < runLevels.length ? "shop" : "finished";
       renderAfterAction();
       return;
@@ -304,7 +350,7 @@ function rollControl(target, label, handler) {
 
 function commitRound(values) {
   if (!Rules.commitRoll(fight, values)) return;
-  if (fight.veto) {
+  if (fight.veto || usableCombatItems().length) {
     narrate(`W6 ${values.w6} · W20 ${values.w20}`);
     renderAfterAction();
   } else {
@@ -316,7 +362,9 @@ function commitVeto(target, values) {
   if (!Rules.reroll(fight, target, values)) return;
   const rolls = rollTargets[target].map(key => `W${Rules.dice[key]}: ${values[key]}`);
   narrate(`Veto · ${rolls.join(", ")} neu geworfen.`);
-  resolve();
+  rerollTarget = null;
+  if (usableCombatItems().length) renderAfterAction();
+  else resolve();
 }
 
 function showStep(title, description) {
@@ -324,18 +372,61 @@ function showStep(title, description) {
   get("instruction").textContent = description;
 }
 
-function resolve() {
-  const result = Rules.resolve(fight);
+async function resolve(itemId = null) {
+  if (playback || (itemId && !usableCombatItems().includes(itemId))) return;
+  const result = Rules.resolve(fight, Math.random, itemId);
   if (!result) return;
-  feedback = result;
+  if (itemId) inventory[itemId]--;
   rerollTarget = null;
+  const sequence = { round: result.round, frame: null };
+  playback = sequence;
+  for (const frame of result.frames) {
+    sequence.frame = frame;
+    render();
+    await animateAction(sequence, frame);
+    if (playback !== sequence) return;
+  }
+  playback = null;
+  feedback = result;
+  narrate(result.player);
+  if (result.enemy) narrate(result.enemy);
   if (fight.phase === "reward") {
     gold += fight.opponent.gold;
     narrate(`Sieg: +${fight.opponent.gold} Gold.`);
   }
-  narrate(result.player);
-  narrate(result.enemy);
   renderAfterAction();
+}
+
+function animateAction(sequence, frame) {
+  const reduced = reducedMotion.matches;
+  const duration = reduced ? 130 : frame.actor ? 370 : 280;
+  if (frame.impactText && !reduced) {
+    get("battle-value").animate([
+      { opacity: 0, transform: "translateY(7px) scale(.9)" },
+      { opacity: 1, transform: "translateY(0) scale(1)" },
+      { opacity: 1, transform: "translateY(-8px) scale(1)" },
+    ], { duration, easing: "ease-out" });
+  }
+  return new Promise(done => {
+    let start;
+    function draw(timestamp) {
+      if (playback !== sequence) {
+        done();
+        return;
+      }
+      start ??= timestamp;
+      const progress = Math.min(1, (timestamp - start) / duration);
+      if (!reduced && frame.actor) {
+        const impulse = Math.round(Math.sin(Math.PI * progress) * 15);
+        const pose = frame.actor === "hero" ? { hero: impulse, enemy: Math.ceil(impulse / 3) }
+          : { enemy: -impulse, hero: -Math.ceil(impulse / 3) };
+        Ruin.paintBattle(get("battle-art"), fight.opponent, false, floorIndex > 0, pose);
+      }
+      if (progress === 1) done();
+      else requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  });
 }
 
 function setHealth(id, amount, max) {
@@ -449,8 +540,10 @@ function finishReward(take = true) {
 }
 
 function render() {
-  const phase = fight?.phase ?? journey;
-  const inCombat = phase === "ability" || phase === "action";
+  const phase = playback ? "resolving" : fight?.phase ?? journey;
+  const inCombat = ["ability", "action", "resolving"].includes(phase);
+  const frame = playback?.frame;
+  const displayed = frame ?? fight;
   const battle = get("battle");
   battle.hidden = !fight;
   get("map-frame").hidden = Boolean(fight);
@@ -458,22 +551,30 @@ function render() {
   const vitalsMount = get(fight ? "battle-vitals" : "explore-vitals");
   if (vitals.parentElement !== vitalsMount) vitalsMount.append(vitals);
   if (fight) {
-    Ruin.paintBattle(get("battle-art"), fight.opponent, fight.enemy === 0, floorIndex > 0);
+    Ruin.paintBattle(get("battle-art"), fight.opponent, !frame && fight.enemy === 0, floorIndex > 0);
     get("battle-name").textContent = fight.opponent.name;
-    get("battle-round").textContent = inCombat ? `Runde ${fight.turn}` : phase === "reward" ? "Sieg" : "Niederlage";
+    get("battle-round").textContent = inCombat ? `Runde ${playback?.round ?? fight.turn}` : phase === "reward" ? "Sieg" : "Niederlage";
   } else {
     const lit = Ruin.visibleTiles(level, hero);
     for (const tile of lit) known.add(tile);
     Ruin.paint(arena, level, hero, known, lit, cleared, exitUnlocked());
     get("encounter").textContent = phase === "class" ? "Neuer Lauf" : `Ebene ${floorIndex + 1} · ${level.name}`;
   }
-  get("map-event").hidden = !feedback;
+  const cue = get("battle-cue");
+  const value = get("battle-value");
+  cue.hidden = !frame;
+  cue.textContent = frame?.text ?? "";
+  value.hidden = !frame?.impactText;
+  value.textContent = frame?.impactText ?? "";
+  value.dataset.target = frame?.target ?? "";
+  value.dataset.tone = frame?.tone ?? "";
+  get("map-event").hidden = Boolean(frame) || !feedback;
   get("player-result").textContent = feedback ? `Letzter Zug · Runde ${feedback.round} · ${feedback.player}` : "";
   get("enemy-result").textContent = feedback?.enemy ?? "";
-  setHealth("hero", fight?.hero ?? health, stats.life);
+  setHealth("hero", displayed?.hero ?? health, stats.life);
   get("enemy-vitals").hidden = !fight;
   if (fight) {
-    setHealth("enemy", fight.enemy, fight.opponent.health);
+    setHealth("enemy", displayed.enemy, fight.opponent.health);
   }
   get("level-stat").textContent = floorIndex + 1;
   get("initiative-stat").textContent = stats.initiative;
@@ -484,20 +585,21 @@ function render() {
   get("edit-deck").hidden = phase !== "explore" && phase !== "shop";
   get("controls-help").parentElement.hidden = phase !== "explore";
   const opening = get("opening");
-  opening.hidden = !inCombat || fight.intent.name !== "Eröffnungszug";
-  diceMode.disabled = phase === "action";
+  opening.hidden = !inCombat || Boolean(playback) || fight.intent.name !== "Eröffnungszug";
+  diceMode.disabled = phase === "action" || phase === "resolving";
   const battleEffects = get("battle-effects");
   battleEffects.textContent = inCombat ? `Veto: ${fight.veto}/1` : "";
   const armor = get("armor-status");
-  armor.hidden = !(inCombat && fight.armor);
-  armor.textContent = armor.hidden ? "" : `${fight.armor} Rüstung · ${fight.armorTurns} ${fight.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
+  armor.hidden = !(inCombat && displayed.armor);
+  armor.textContent = armor.hidden ? "" : `${displayed.armor} Rüstung · ${displayed.armorTurns} ${displayed.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
   const burn = get("burn-status");
-  burn.hidden = !(inCombat && fight.burnTurns);
-  burn.textContent = burn.hidden ? "" : `Brand · ${fight.burnTurns} ${fight.burnTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
+  burn.hidden = !(inCombat && displayed.burnTurns);
+  burn.textContent = burn.hidden ? "" : `Brand · ${displayed.burnTurns} ${displayed.burnTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
   battleEffects.hidden = !inCombat;
   actions.replaceChildren();
   renderFaces();
   renderAbilityInspector();
+  renderInventory();
 
   switch (phase) {
     case "class":
@@ -509,11 +611,15 @@ function render() {
     case "explore":
       showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
       break;
+    case "resolving":
+      showStep(frame.text, frame.impactText);
+      break;
     case "ability":
       showStep("W6 und W20", diceMode.value === "physical" ? "Wirf beide Würfel und trage beide Zahlen ein."
         : diceMode.value === "mixed" ? "Trage deinen W20 ein. Der virtuelle W6 fällt beim Übernehmen."
         : "Der W6 wählt die Fähigkeit. Der W20 bestimmt ihre Wirkung.");
       rollControl("both", "W6 und W20 gemeinsam würfeln", commitRound);
+      renderItemActions();
       break;
     case "action": {
       const ability = Rules.abilityFor(fight);
@@ -528,7 +634,8 @@ function render() {
           renderAfterAction();
         }));
       } else {
-        actions.append(button("Auslösen", resolve, true));
+        actions.append(button("Auslösen", () => resolve(), true));
+        renderItemActions();
         if (fight.veto) {
           const options = document.createElement("div");
           options.className = "veto-options";
@@ -573,12 +680,13 @@ function render() {
       break;
     }
     case "shop": {
-      showStep("Händler", "Kaufe Heilung oder weitere Kopien für deine Sammlung.");
-      const heal = button(`Heiltrank · ${shop.heal} LP · ${shop.potion} Gold`, () => purchase("potion"));
-      heal.disabled = potionBought || gold < shop.potion || health === stats.life;
-      if (potionBought) heal.textContent = "Heiltrank verkauft";
-      else if (health === stats.life) heal.textContent = "Heiltrank · Deine LP sind voll";
-      actions.append(heal);
+      showStep("Händler", "Kaufe Items für unterwegs oder weitere Kopien für deinen W6.");
+      for (const [id, item] of Object.entries(Rules.items)) {
+        const buyItem = button(`${item.name} einpacken · ${item.summary} · ${item.price} Gold`, () => purchase(id));
+        if (boughtItems.has(id)) buyItem.textContent = `${item.name} verkauft`;
+        buyItem.disabled = boughtItems.has(id) || gold < item.price;
+        actions.append(buyItem);
+      }
       for (const id of shop.abilities) {
         const count = collection[id] ?? 0;
         const buy = button(`${Rules.abilities[id].name} kaufen · ${shop.copy} Gold · ${count}/${abilityCap}`, () => purchase(id));

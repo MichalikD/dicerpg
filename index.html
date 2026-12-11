@@ -30,7 +30,11 @@
             <p id="battle-round"></p>
             <div id="battle-vitals"></div>
           </div>
-          <canvas id="battle-art" width="288" height="192" aria-label="Kampfszene"></canvas>
+          <div class="battle-scene">
+            <canvas id="battle-art" width="288" height="192" aria-label="Kampfszene"></canvas>
+            <div id="battle-cue" class="battle-cue" role="status" hidden></div>
+            <div id="battle-value" class="battle-value" aria-hidden="true" hidden></div>
+          </div>
           <div class="map-event" id="map-event" hidden>
             <div id="player-result"></div>
             <div id="enemy-result"></div>
@@ -47,7 +51,7 @@
         </div>
         <section class="chronicle" aria-labelledby="chronicle-title">
           <h2 id="chronicle-title">Kampfverlauf</h2>
-          <ol id="log" aria-live="polite" aria-relevant="additions"></ol>
+          <ol id="log"></ol>
         </section>
       </section>
       <aside class="panel" aria-label="Spielsteuerung">
@@ -78,6 +82,10 @@
           <p id="instruction"></p>
           <div id="actions" class="actions"></div>
         </div>
+        <section id="inventory" class="inventory" aria-labelledby="inventory-title" hidden>
+          <h2 id="inventory-title">Tasche</h2>
+          <div id="inventory-items"></div>
+        </section>
         <section class="die-area" id="die-area" aria-labelledby="die-title">
           <div class="deck-heading">
             <h2 id="die-title">Dein W6</h2>
