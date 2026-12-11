@@ -103,7 +103,7 @@ const Ruin = (() => {
         "##################",
       ],
       objects: [
-        { type: "chest", x: 2, y: 8 },
+        { type: "chest", x: 2, y: 8, item: "bomb" },
         { type: "enemy", x: 7, y: 8, name: "Quelltier", health: 14, initiative: 1,
           power: 0, hue: "moss", gold: 4 },
         { ...levels[1].objects.find(object => object.guardian), x: 13, y: 5, rewards: ["ember"] },
@@ -300,7 +300,7 @@ const Ruin = (() => {
     }));
   }
 
-  function paintBattle(canvas, opponent, defeated, downstairs) {
+  function paintBattle(canvas, opponent, defeated, downstairs, pose = {}) {
     const { ctx, box, sprite, ellipse } = drawTools(canvas);
     const { width, height } = canvas;
     const mood = downstairs ? ["#182a34", "#33454b", "#25393d"] : ["#222e25", "#3b4b37", "#2c392b"];
@@ -318,8 +318,8 @@ const Ruin = (() => {
     ellipse("#18221d", 217, 115, 48, 12);
     ellipse(mood[1], 76, 143, 57, 13);
     ellipse(mood[1], 217, 111, 48, 12);
-    sprite(heroPixels, heroColors, 43, 82, 6);
-    if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 181, 50, 5);
+    sprite(heroPixels, heroColors, 43 + (pose.hero ?? 0), 82, 6);
+    if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 181 + (pose.enemy ?? 0), 50, 5);
   }
 
   return { size, levels, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
