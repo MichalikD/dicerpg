@@ -68,7 +68,7 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 [hidden] { display: none !important; }
 #battle-round { margin-bottom: 5px; font-size: .79rem; color: var(--gold); }
 .combat-status { margin-top: 4px; color: var(--mint); font-size: .75rem; }
-#burn-status { color: #ffba89; }
+.burn-status { color: #ffba89; }
 .map-event {
   border-top: 1px solid var(--line);
   padding: 10px 14px;
@@ -253,3 +253,24 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
     box-shadow: 0 8px 24px #101611bc;
   }
 }
+
+.seed-setup {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.seed-setup input {
+  width: 100%;
+  max-width: 20rem;
+  padding: 7px 9px;
+  border: 1px solid #4f5c52;
+  border-radius: 6px;
+  background: #222b25;
+  color: inherit;
+  font: inherit;
+}
+.seed-setup input[aria-invalid="true"] { border-color: #db9777; }
+.seed-setup p { color: var(--muted); font-size: .85rem; }
+.seed-setup button { justify-self: start; }

@@ -17,6 +17,7 @@
       <div>
         <p class="brand">Dice RPG</p>
         <h1>Die Moosruine</h1>
+        <p id="run-seed" class="roll-bands" hidden></p>
       </div>
       <button id="restart" class="quiet" type="button" hidden>Neu starten</button>
     </header>
@@ -43,8 +44,6 @@
           </div>
           <div class="map-event" id="map-event" role="status" aria-live="polite">
             <div id="battle-cue"></div>
-            <div id="player-result"></div>
-            <div id="enemy-result"></div>
           </div>
         </div>
         <div class="scene-footer">
@@ -74,11 +73,13 @@
               <meter id="hero-hp" min="0"></meter>
               <p class="combat-status" id="armor-status" hidden></p>
               <p class="combat-status" id="focus-status" hidden></p>
+              <p class="combat-status burn-status" id="hero-burn-status" hidden>Brand</p>
+              <p class="combat-status" id="hero-heal" role="status" hidden></p>
             </div>
             <div id="enemy-vitals" hidden>
               <label for="enemy-hp"><strong id="battle-name"></strong> <span id="enemy-text"></span></label>
               <meter id="enemy-hp" min="0"></meter>
-              <p class="combat-status" id="burn-status" hidden></p>
+              <p class="combat-status burn-status" id="burn-status" hidden>Brand</p>
             </div>
           </div>
         </div>

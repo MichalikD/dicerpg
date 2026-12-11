@@ -97,7 +97,8 @@ const DiceAnimation = (() => {
         }
         start ??= timestamp;
         const progress = Math.min(1, (timestamp - start) / duration);
-        const travel = 1 - (1 - Math.min(1, progress / .78)) ** 2;
+        const flight = Math.min(1, progress / .72);
+        const travel = flight * flight * (3 - 2 * flight);
         ctx.clearRect(0, 0, width, height);
         ctx.font = "bold 17px system-ui";
         ctx.textAlign = "center";

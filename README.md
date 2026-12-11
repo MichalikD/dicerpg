@@ -10,14 +10,16 @@ Für Offline-Tests kannst du das Repository herunterladen, entpacken und `index.
 
 ## Spielen
 
-- Wähle zu Beginn einen Startwürfel. Jeder Lauf startet frisch mit dem gewählten Würfel. Upgrades, Gold und Funde gelten bis zum Ende des Laufs.
+- Wähle zu Beginn einen Startwürfel. Jeder Lauf startet frisch mit dem gewählten Würfel. Den Run-Seed kannst du eingeben, mit vier virtuellen W20 ziehen oder beim Start automatisch erzeugen lassen. Der Seed bestimmt Beute, Händler und virtuelle Kampfwürfe. Upgrades, Gold und Funde gelten bis zum Ende des Laufs.
 - Die handgebauten Mooshallen haben einen begehbaren Seitengang und eine Gabelung. Der Waffenvorrat wird bewacht, die Moosquelle heilt bis zu 6 LP. Beide Wege führen zum Osttor. Die dritte Ebene führt zum Wurzelkoloss.
 - Bewege dich mit WASD, den Pfeiltasten oder per Klick auf ein Nachbarfeld. Unbekannte Felder werden sichtbar, wenn du in ihre Nähe kommst. Gegner greifen bei freier Sicht in bis zu zwei Feldern Entfernung an.
 - Wirf W6 und W20 gemeinsam. Trage beide Augenzahlen in einem Schritt ein oder würfle virtuell. Im Mischmodus gibst du den echten W20 ein, der virtuelle W6 fällt beim Übernehmen. Der W6 wählt die Fähigkeit, der W20 bestimmt ihre Wirkung.
-- Einmal pro Kampf kannst du vor dem Auslösen den W6, den W20 oder beide neu würfeln. Die übrigen Werte bleiben erhalten. Nach dem Veto und bei späteren Würfen löst die Fähigkeit direkt aus, sofern du kein einsetzbares Item in der Tasche hast.
-- Im Kampf bleiben die eigenen Würfel und alle sechs Fähigkeiten rechts sichtbar. Virtuelle Würfel landen kurz in der Arena. Beim Auslösen folgt die Wirkung. Gegner wählen ihre Aktion aus einem kleinen Moveset. Bei Angriffen verändert ein sichtbarer W20 den Schaden um −1, 0 oder +1.
-- Der Feuerstoß entzündet ab W20 7 für zwei Gegneraktionen und ab 16 für drei. Ein Kältekristall ab W20 16 setzt eine Gegneraktion aus. Die Klingenfinte bereitet ab W20 7 eigenen zusätzlichen Trefferschaden vor.
+- Einmal pro Kampf kannst du vor dem Auslösen den W6, den W20 oder beide neu würfeln. Die übrigen Werte bleiben erhalten. Nach jedem Wurf bestätigst du das Auslösen selbst.
+- Im Kampf bleiben die eigenen Würfel und alle sechs Fähigkeiten rechts sichtbar. Virtuelle Würfel landen kurz in der Arena. Beim Auslösen folgt die Wirkung. Mit Weiter oder Enter bestätigst du jede Kampfmeldung. Gegner wählen ihre Aktion aus einem kleinen Moveset. Bei Angriffen verändert ein sichtbarer W20 den Schaden um −1, 0 oder +1.
+- Der Feuerstoß entzündet ab W20 7. Nach dem eigenen Zug verliert eine brennende Figur 2 LP. Ein automatischer W20 von 11 bis 20 löscht danach den Brand. Der Wurzelkoloss kann dich mit dem Gluthieb anzünden. Ein Kältekristall ab W20 16 setzt eine Gegneraktion aus. Die Klingenfinte bereitet ab W20 7 eigenen zusätzlichen Trefferschaden vor.
 - Jeder Sieg gibt Gold. Funde und besondere Gegner können deiner Sammlung Fähigkeitskopien hinzufügen. Außerhalb des Kampfes kannst du den W6 mit bis zu sechs gesammelten Kopien je Fähigkeit umbauen. Ausgewechselte Kopien bleiben in der Sammlung.
-- Beim Öffnen einer Truhe würfelst du einen W20. Beim Händler kannst du optional sein Sonderangebot auswürfeln. Normale Truhen enthalten immer einen Gegenstand, ab 16 zusätzlich eine Fähigkeitsauswahl. Der Waffenvorrat bietet ab 16 zwei Fähigkeiten zur Auswahl. Beim Händler gibt es ab 16 beide Sonderangebote. Das Grundsortiment mit dem Heiltrank hängt nicht vom Ergebnis ab.
+- Beim Öffnen einer Truhe landet die gesamte Beute im Inventar oder in der Sammlung. Der Händler führt einen Heiltrank und zwei weitere Angebote aus dem Run-Seed.
 - Tränke und Glutbomben wandern beim Finden oder Kaufen in die Tasche. Heiltränke kannst du auch beim Erkunden einsetzen. Im Kampf kostet ein Item die Aktion und ersetzt gegebenenfalls den bereits gewürfelten Zug.
 - Zwischen den Ebenen gibt es einen Händler und eine Aufwertung. Deine LP werden mitgenommen. Ein Upgrade für maximales Leben erhöht dabei auch deine aktuellen LP um 5. Eine Niederlage beendet den Lauf.
+
+Auf der Karte bewegen dich Pfeile oder WASD. E öffnet den W6-Umbau. In Menüs wählst du mit den Pfeilen und bestätigst mit Enter. Esc schließt Dialoge oder geht bei einer offenen Auswahl zurück.
