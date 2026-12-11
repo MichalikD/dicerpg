@@ -9,7 +9,7 @@ const Ruin = (() => {
       tiles: [
         "##################",
         "##mm#mmm##mm#mmm##",
-        "#m...............#",
+        "#m......#........#",
         "#...o...#.....o..#",
         "#.......#........#",
         "#m..##..#.......m#",
@@ -21,9 +21,15 @@ const Ruin = (() => {
         "##################",
       ],
       objects: [
+        { type: "inscription", x: 2, y: 7,
+          text: "Inschrift: Der Steinwächter holt oft aus. Sein Wuchthieb trifft schwer. Im Nordgang ruht ein Waffenvorrat." },
         { type: "chest", x: 3, y: 3 },
-        { type: "enemy", x: 6, y: 3, name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss" },
-        { type: "enemy", x: 13, y: 5, name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", guardian: true },
+        { type: "enemy", id: "moosling", x: 6, y: 3, name: "Moosling", health: 13,
+          initiative: 0, power: -1, hue: "moss", rewards: [] },
+        { type: "cache", x: 7, y: 3, guard: "moosling", rewards: ["iron", "ember"] },
+        { type: "enemy", x: 13, y: 5, name: "Steinwächter", health: 21,
+          initiative: 2, power: 0, hue: "stone", guardian: true,
+          attacks: ["light", "heavy", "heavy", "wait", "wait", "wait"] },
         { type: "exit", x: 16, y: 2 },
       ],
     },
@@ -182,11 +188,16 @@ const Ruin = (() => {
       const y = object.y * size;
       if (object.type === "enemy") {
         sprite(enemyPixels, guardians[object.hue], x + 1, y + 3);
-      } else if (object.type === "chest") {
+      } else if (object.type === "chest" || object.type === "cache") {
         box("#212720", x + 2, y + 7, 12, 8);
-        box("#a47c51", x + 3, y + 6, 10, 4);
+        box(object.type === "cache" ? "#8faca6" : "#a47c51", x + 3, y + 6, 10, 4);
         box("#765135", x + 3, y + 10, 10, 4);
         box("#efbe72", x + 7, y + 9, 2, 4);
+      } else if (object.type === "inscription") {
+        box("#2d3932", x + 4, y + 4, 9, 10);
+        box("#a4b09a", x + 4, y + 3, 8, 8);
+        box("#526452", x + 6, y + 5, 4, 1);
+        box("#526452", x + 6, y + 7, 3, 1);
       } else {
         box("#1b2724", x + 2, y + 2, 12, 13);
         for (let stair = 0; stair < 3; stair++) {

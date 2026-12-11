@@ -29,6 +29,7 @@ let cleared = new Set();
 let notice = "";
 let journey = "explore";
 let fight = null;
+let cache = null;
 let rerollTarget = null;
 let rewardFace = null;
 let rewardAbility = null;
@@ -54,10 +55,7 @@ function startFight(opponent) {
   fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent });
   feedback = null;
   rerollTarget = null;
-  rewardFace = null;
-  rewardAbility = null;
-  inspectedAbility = null;
-  inspectedFace = null;
+  clearRewardSelection();
   narrate(`${opponent.name} stellt sich dir entgegen.`);
   renderAfterAction();
 }
@@ -67,6 +65,7 @@ function enterLevel() {
   hero = { ...level.start };
   known = new Set();
   cleared = new Set();
+  cache = null;
   notice = "";
   journey = "explore";
   narrate(`Du betrittst Ebene ${floorIndex + 1}: ${level.name}.`);
@@ -81,10 +80,7 @@ function reset() {
   fight = null;
   feedback = null;
   rerollTarget = null;
-  rewardFace = null;
-  rewardAbility = null;
-  inspectedAbility = null;
-  inspectedFace = null;
+  clearRewardSelection();
   log.replaceChildren();
   enterLevel();
 }
@@ -119,6 +115,22 @@ function moveTo(next) {
     } else {
       notice = "In der Truhe liegt ein Heiltrank. Du kannst ihn später holen.";
     }
+  }
+  if (object?.type === "inscription") {
+    notice = object.text;
+    narrate(notice);
+  }
+  if (object?.type === "cache") {
+    const guardDown = level.objects.some(item => item.id === object.guard && cleared.has(item));
+    if (guardDown) {
+      cache = object;
+      journey = "reward";
+      clearRewardSelection();
+      narrate("Du findest einen Waffenvorrat im Nordgang.");
+      renderAfterAction();
+      return;
+    }
+    notice = "Der Moosling bewacht den Vorrat.";
   }
   if (object?.type === "exit") {
     if (!exitUnlocked()) {
@@ -241,13 +253,25 @@ function setHealth(id, amount, max) {
   get(`${id}-text`).textContent = `${amount}/${max} LP`;
 }
 
+function offeredAbilities() {
+  if (cache) return cache.rewards;
+  return fight?.phase === "reward" ? fight.opponent.rewards ?? Rules.rewards : [];
+}
+
+function clearRewardSelection() {
+  rewardFace = null;
+  rewardAbility = null;
+  inspectedAbility = null;
+  inspectedFace = null;
+}
+
 function renderFaces() {
   faces.replaceChildren();
   deck.forEach((id, index) => {
     const ability = Rules.abilities[id];
     const item = document.createElement("li");
     const number = index + 1;
-    const canReplace = fight?.phase === "reward";
+    const canReplace = offeredAbilities().length > 0;
     const face = button("", () => {
       inspectedAbility = id;
       inspectedFace = number;
@@ -301,7 +325,7 @@ function renderAbilityInspector() {
   const confirm = get("confirm-reward");
   const ability = Rules.abilities[inspectedAbility];
   panel.hidden = !ability;
-  confirm.hidden = fight?.phase !== "reward" || !rewardFace || !rewardAbility;
+  confirm.hidden = !offeredAbilities().includes(rewardAbility) || !rewardFace;
   if (!ability) return;
   get("inspected-name").textContent = ability.name;
   get("inspected-detail").textContent = ability.detail;
@@ -325,7 +349,20 @@ function replaceFace(id) {
   const previous = Rules.abilities[deck[rewardFace - 1]].name;
   deck[rewardFace - 1] = id;
   narrate(`Seite ${rewardFace}: ${previous} → ${Rules.abilities[id].name}.`);
-  leaveBattle();
+  finishReward();
+}
+
+function finishReward(take = true) {
+  if (!cache) {
+    leaveBattle();
+    return;
+  }
+  if (take) cleared.add(cache);
+  notice = take ? "Du hast den W6 für den Wächter umgerüstet." : "Der Waffenvorrat bleibt im Nordgang.";
+  cache = null;
+  journey = "explore";
+  clearRewardSelection();
+  renderAfterAction();
 }
 
 function render() {
@@ -421,11 +458,17 @@ function render() {
       }
       break;
     }
-    case "reward":
-      showStep("Eine Würfelseite austauschen", rewardFace
+    case "reward": {
+      const offers = offeredAbilities();
+      if (!offers.length) {
+        showStep("Moosling besiegt", "Der Waffenvorrat im Nordgang ist frei.");
+        actions.append(button("Weiter erkunden", () => finishReward(false), true));
+        break;
+      }
+      showStep(cache ? "Waffenvorrat" : "Eine Würfelseite austauschen", rewardFace
         ? `Seite ${rewardFace}: ${Rules.abilities[deck[rewardFace - 1]].name}.`
         : "Sieh dir die neuen Fähigkeiten an und wähle eine Seite deines W6.");
-      Rules.rewards.forEach(id => {
+      for (const id of offers) {
         const ability = Rules.abilities[id];
         const control = button(`${ability.name} ansehen`, () => {
           rewardAbility = id;
@@ -438,9 +481,10 @@ function render() {
         control.setAttribute("aria-pressed", String(rewardAbility === id));
         control.setAttribute("aria-controls", "ability-inspector");
         actions.append(control);
-      });
-      actions.append(button("Weiter erkunden", leaveBattle));
+      }
+      actions.append(button(cache ? "Später ansehen" : "Weiter erkunden", () => finishReward(false)));
       break;
+    }
     case "lost":
       showStep("Du bist gefallen", "Versuche den Kampf noch einmal mit vollen Lebenspunkten.");
       actions.append(button("Kampf erneut versuchen", () => {
@@ -461,7 +505,7 @@ function render() {
 
 get("restart").addEventListener("click", reset);
 get("confirm-reward").addEventListener("click", () => {
-  if (fight?.phase === "reward" && rewardFace && rewardAbility) replaceFace(rewardAbility);
+  if (rewardFace && offeredAbilities().includes(rewardAbility)) replaceFace(rewardAbility);
 });
 diceMode.addEventListener("change", () => {
   render();
