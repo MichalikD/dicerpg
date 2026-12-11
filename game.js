@@ -31,6 +31,9 @@ let journey = "explore";
 let fight = null;
 let rerollTarget = null;
 let rewardFace = null;
+let rewardAbility = null;
+let inspectedAbility = null;
+let inspectedFace = null;
 let feedback = null;
 
 function narrate(message) {
@@ -52,6 +55,9 @@ function startFight(opponent) {
   feedback = null;
   rerollTarget = null;
   rewardFace = null;
+  rewardAbility = null;
+  inspectedAbility = null;
+  inspectedFace = null;
   narrate(`${opponent.name} stellt sich dir entgegen.`);
   renderAfterAction();
 }
@@ -76,6 +82,9 @@ function reset() {
   feedback = null;
   rerollTarget = null;
   rewardFace = null;
+  rewardAbility = null;
+  inspectedAbility = null;
+  inspectedFace = null;
   log.replaceChildren();
   enterLevel();
 }
@@ -239,14 +248,17 @@ function renderFaces() {
     const item = document.createElement("li");
     const number = index + 1;
     const canReplace = fight?.phase === "reward";
-    const face = canReplace ? button("", () => {
-      rewardFace = number;
+    const face = button("", () => {
+      inspectedAbility = id;
+      inspectedFace = number;
+      if (canReplace) rewardFace = number;
       render();
       faces.children[index].firstElementChild.focus();
-    }) : document.createElement("div");
+    });
     face.classList.add("face");
     face.classList.toggle("active", !canReplace && fight?.roll?.w6 === number);
-    if (canReplace) face.setAttribute("aria-pressed", String(rewardFace === number));
+    face.setAttribute("aria-pressed", String((canReplace ? rewardFace : inspectedFace) === number));
+    face.setAttribute("aria-controls", "ability-inspector");
     const top = document.createElement("span");
     top.className = "face-top";
     top.textContent = number;
@@ -275,9 +287,38 @@ function leaveBattle() {
   cleared.add(fight.opponent);
   health = fight.hero;
   notice = fight.opponent.guardian ? "Das Siegel am Ausgang ist gebrochen." : `${fight.opponent.name} ist besiegt.`;
+  if (fight.phase === "reward" && rewardAbility) {
+    inspectedAbility = null;
+    inspectedFace = null;
+  }
   fight = null;
   feedback = null;
   renderAfterAction();
+}
+
+function renderAbilityInspector() {
+  const panel = get("ability-inspector");
+  const confirm = get("confirm-reward");
+  const ability = Rules.abilities[inspectedAbility];
+  panel.hidden = !ability;
+  confirm.hidden = fight?.phase !== "reward" || !rewardFace || !rewardAbility;
+  if (!ability) return;
+  get("inspected-name").textContent = ability.name;
+  get("inspected-detail").textContent = ability.detail;
+  const tiers = get("inspected-tiers");
+  tiers.replaceChildren();
+  Rules.impact(ability, stats).forEach((amount, index) => {
+    const row = document.createElement("div");
+    const range = document.createElement("dt");
+    range.textContent = ["W20: 1–6", "W20: 7–15", "W20: 16–20"][index];
+    const value = document.createElement("dd");
+    value.textContent = `${amount} ${ability.effect}`;
+    row.append(range, value);
+    tiers.append(row);
+  });
+  if (!confirm.hidden) {
+    confirm.textContent = `Seite ${rewardFace} durch ${Rules.abilities[rewardAbility].name} ersetzen`;
+  }
 }
 
 function replaceFace(id) {
@@ -293,6 +334,9 @@ function render() {
   const battle = get("battle");
   battle.hidden = !fight;
   get("map-frame").hidden = Boolean(fight);
+  const vitals = get("vitals");
+  const vitalsMount = get(fight ? "battle-vitals" : "explore-vitals");
+  if (vitals.parentElement !== vitalsMount) vitalsMount.append(vitals);
   if (fight) {
     Ruin.paintBattle(get("battle-art"), fight.opponent, fight.enemy === 0, floorIndex > 0);
     get("battle-name").textContent = fight.opponent.name;
@@ -309,7 +353,6 @@ function render() {
   setHealth("hero", fight?.hero ?? health, stats.life);
   get("enemy-vitals").hidden = !fight;
   if (fight) {
-    get("enemy-name").textContent = fight.opponent.name;
     setHealth("enemy", fight.enemy, fight.opponent.health);
   }
   get("level-stat").textContent = floorIndex + 1;
@@ -321,13 +364,17 @@ function render() {
   opening.hidden = !inCombat || fight.intent.name !== "Eröffnungszug";
   diceMode.disabled = phase === "action";
   const battleEffects = get("battle-effects");
-  const effects = inCombat ? [`Veto: ${fight.veto}/1`] : [];
-  if (inCombat && fight.armor) effects.push(`Rüstung: ${fight.armor} · ${fight.armorTurns} Gegneraktionen`);
-  if (inCombat && fight.burnTurns) effects.push(`Brand: ${fight.burnTurns} Gegneraktionen`);
-  battleEffects.textContent = effects.join("  ·  ");
+  battleEffects.textContent = inCombat ? `Veto: ${fight.veto}/1` : "";
+  const armor = get("armor-status");
+  armor.hidden = !(inCombat && fight.armor);
+  armor.textContent = armor.hidden ? "" : `${fight.armor} Rüstung · ${fight.armorTurns} ${fight.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
+  const burn = get("burn-status");
+  burn.hidden = !(inCombat && fight.burnTurns);
+  burn.textContent = burn.hidden ? "" : `Brand · ${fight.burnTurns} ${fight.burnTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
   battleEffects.hidden = !inCombat;
   actions.replaceChildren();
   renderFaces();
+  renderAbilityInspector();
 
   switch (phase) {
     case "explore":
@@ -376,12 +423,20 @@ function render() {
     }
     case "reward":
       showStep("Eine Würfelseite austauschen", rewardFace
-        ? `Wähle eine neue Fähigkeit für Seite ${rewardFace}.`
-        : "Wähle unten eine Seite deines W6 aus oder erkunde weiter.");
+        ? `Seite ${rewardFace}: ${Rules.abilities[deck[rewardFace - 1]].name}.`
+        : "Sieh dir die neuen Fähigkeiten an und wähle eine Seite deines W6.");
       Rules.rewards.forEach(id => {
         const ability = Rules.abilities[id];
-        const control = button(`${ability.name} · ${Rules.impact(ability, stats).join(" / ")} ${ability.effect}`, () => replaceFace(id));
-        control.disabled = rewardFace === null;
+        const control = button(`${ability.name} ansehen`, () => {
+          rewardAbility = id;
+          inspectedAbility = id;
+          inspectedFace = null;
+          render();
+          get(`reward-${id}`).focus();
+        });
+        control.id = `reward-${id}`;
+        control.setAttribute("aria-pressed", String(rewardAbility === id));
+        control.setAttribute("aria-controls", "ability-inspector");
         actions.append(control);
       });
       actions.append(button("Weiter erkunden", leaveBattle));
@@ -405,6 +460,9 @@ function render() {
 }
 
 get("restart").addEventListener("click", reset);
+get("confirm-reward").addEventListener("click", () => {
+  if (fight?.phase === "reward" && rewardFace && rewardAbility) replaceFace(rewardAbility);
+});
 diceMode.addEventListener("change", () => {
   render();
 });
