@@ -114,8 +114,20 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   border-radius: 6px;
   font-size: .79rem;
 }
-#stats {
-  margin-top: 9px;
-  color: var(--muted);
-  font-size: .82rem;
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0 0;
 }
+.stats div {
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.stats dt, .face-values, .roll-bands {
+  color: var(--muted);
+  font-size: .73rem;
+}
+.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.roll-bands { margin: 4px 0 0; }

@@ -12,15 +12,20 @@ const Rules = (() => {
     ember: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden" },
     renew: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung" },
   };
+  const cautious = { name: "Vorsichtiger Schlag", damage: 1, block: 3 };
   const attacks = [
-    { name: "Hieb", damage: 4, fallback: { name: "Parieren", effect: "Block", amount: 4 } },
-    { name: "Wuchthieb", damage: 7, fallback: { name: "Ausweichen", effect: "Block", amount: 6 } },
-    { name: "Ausholen", damage: 0, fallback: { name: "Kurzer Schlag", effect: "Schaden", amount: 3 } },
+    { name: "Hieb", damage: 4 },
+    { name: "Wuchthieb", damage: 7 },
+    { name: "Ausholen", damage: 0 },
   ];
 
-  function chooseIntent(previous, random) {
-    const choices = attacks.filter(attack => attack !== previous);
-    return choices[Math.floor(random() * choices.length)];
+  function chooseIntent(random) {
+    return attacks[Math.floor(random() * attacks.length)];
+  }
+
+  function impact(ability, stats) {
+    const bonus = ability.effect === "Schaden" ? stats.damage : 0;
+    return ability.impact.map(amount => amount + bonus);
   }
 
   function beginFight({ faces, hero, stats, opponent }, random = Math.random) {
@@ -35,8 +40,8 @@ const Rules = (() => {
       phase: "ability",
       face: null,
       intent: opens
-        ? { name: "Eröffnungszug", damage: 0, fallback: attacks[2].fallback }
-        : chooseIntent(null, random),
+        ? { name: "Eröffnungszug", damage: 0 }
+        : chooseIntent(random),
     };
   }
 
@@ -58,40 +63,43 @@ const Rules = (() => {
   function resolve(fight, action, roll, random = Math.random) {
     if (fight.phase !== "action") return null;
     const { intent } = fight;
-    let { name, amount, effect } = intent.fallback;
+    let name = cautious.name;
+    let amount = cautious.damage + fight.stats.damage;
+    let effect = "Schaden";
+    let block = 0;
     if (action === "cast") {
       if (!validRoll(roll, 20)) return null;
       const ability = abilities[fight.faces[fight.face - 1]];
       const tier = roll >= 16 ? 2 : roll >= 7 ? 1 : 0;
       name = `${ability.name} (W20: ${roll})`;
       effect = ability.effect;
-      amount = ability.impact[tier];
-    } else if (action !== "fallback") {
+      amount = impact(ability, fight.stats)[tier];
+    } else if (action === "fallback") {
+      block = cautious.block;
+    } else {
       return null;
     }
 
     const incoming = enemyDamage(fight);
-    let block = 0;
     let player;
     if (effect === "Schaden") {
-      const damage = Math.min(fight.enemy, amount + fight.stats.damage);
+      const damage = Math.min(fight.enemy, amount);
       fight.enemy -= damage;
       player = `${name} · ${damage} Schaden`;
-    } else if (effect === "Heilung") {
+    } else {
       const restored = Math.min(fight.stats.life - fight.hero, amount);
       fight.hero += restored;
       player = `${name} · ${restored} LP geheilt`;
-    } else {
-      block = Math.min(amount, incoming);
-      player = `${name} · ${block} Schaden abgewehrt`;
     }
+    const blocked = Math.min(block, incoming);
+    if (blocked && fight.enemy) player += ` · ${blocked} Schaden abgewehrt`;
 
     if (!fight.enemy) {
       fight.phase = "reward";
       return { player, enemy: `${fight.opponent.name} besiegt` };
     }
 
-    const damage = Math.min(fight.hero, incoming - block);
+    const damage = Math.min(fight.hero, incoming - blocked);
     fight.hero -= damage;
     const enemy = incoming === 0
       ? (intent.name === "Eröffnungszug" ? "Du bist zuerst am Zug" : `${fight.opponent.name} holt aus`)
@@ -102,10 +110,10 @@ const Rules = (() => {
       fight.turn++;
       fight.phase = "ability";
       fight.face = null;
-      fight.intent = chooseIntent(intent, random);
+      fight.intent = chooseIntent(random);
     }
     return { player, enemy };
   }
 
-  return { baseStats, initialFaces, rewards, abilities, beginFight, enemyDamage, validRoll, reveal, resolve };
+  return { baseStats, initialFaces, rewards, abilities, beginFight, enemyDamage, validRoll, reveal, resolve, cautious, impact };
 })();

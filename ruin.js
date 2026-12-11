@@ -96,6 +96,14 @@ const Ruin = (() => {
     return lit;
   }
 
+  function nearbyEnemy(level, position, cleared) {
+    const visible = visibleTiles(level, position);
+    return level.objects.find(object =>
+      object.type === "enemy" && !cleared.has(object) &&
+      Math.abs(object.x - position.x) + Math.abs(object.y - position.y) <= 2 &&
+      visible.has(key(object.x, object.y)));
+  }
+
   function drawTools(canvas) {
     const ctx = canvas.getContext("2d");
     function box(color, x, y, width, height) {
@@ -220,5 +228,5 @@ const Ruin = (() => {
     if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 181, 50, 5);
   }
 
-  return { size, levels, walkable, visibleTiles, paint, paintBattle };
+  return { size, levels, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
 })();
