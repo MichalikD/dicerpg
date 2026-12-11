@@ -69,6 +69,7 @@
           <div><dt>Ebene</dt><dd id="level-stat"></dd></div>
           <div><dt>Initiative</dt><dd id="initiative-stat"></dd></div>
           <div><dt>Grundschaden</dt><dd id="damage-stat"></dd></div>
+          <div><dt>Gold</dt><dd id="gold-stat"></dd></div>
         </dl>
         <div class="step" id="step">
           <p id="battle-effects" class="roll-bands" hidden></p>
@@ -78,7 +79,10 @@
           <div id="actions" class="actions"></div>
         </div>
         <section class="die-area" id="die-area" aria-labelledby="die-title">
-          <h2 id="die-title">Dein W6</h2>
+          <div class="deck-heading">
+            <h2 id="die-title">Dein W6</h2>
+            <button type="button" class="quiet" id="edit-deck" hidden>W6 umbauen</button>
+          </div>
           <p class="roll-bands">W20-Werte für 1–6 / 7–15 / 16–20</p>
           <ol id="faces" class="faces"></ol>
           <section id="ability-inspector" aria-labelledby="inspected-name" hidden>
