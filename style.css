@@ -33,7 +33,7 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 #log { margin: 7px 0 0; padding: 0; list-style: none; color: var(--muted); max-height: 7.5rem; overflow: auto; font-size: .86rem; }
 #log li + li { margin-top: 3px; }
 .panel { padding: 16px; }
-.vitals { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.vitals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
 .vitals label { display: flex; gap: 5px; justify-content: space-between; flex-wrap: wrap; font-size: .8rem; }
 .vitals span { color: var(--muted); font-variant-numeric: tabular-nums; }
 meter { display: block; width: 100%; height: 12px; }
@@ -81,19 +81,37 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   .scene-footer { order: 1; }
   .panel { order: 2; }
 }
+.battle-hud { padding: 10px 12px; }
+#battle-round { margin-bottom: 5px; font-size: .79rem; color: var(--gold); }
+#battle-vitals .vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.combat-status { margin-top: 4px; color: var(--mint); font-size: .75rem; }
+#burn-status { color: #ffba89; }
 .map-event {
-  position: absolute;
-  bottom: 11px;
-  right: 11px;
-  left: auto;
-  max-width: calc(100% - 22px);
-  padding: 4px 10px;
-  border: 1px solid #6c7768;
-  border-radius: 6px;
-  background: #19201e;
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
   color: var(--gold);
   font-size: .82rem;
 }
+#ability-inspector {
+  margin-bottom: 13px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #222b25;
+}
+#inspected-name { margin: 0 0 4px; font-size: .94rem; }
+#inspected-detail { color: var(--muted); font-size: .82rem; }
+.ability-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 8px 0 0;
+  font-size: .74rem;
+}
+.ability-tiers dt { color: var(--muted); }
+.ability-tiers dd { margin: 0; }
+#confirm-reward { margin-top: 8px; width: 100%; }
+#actions button[aria-pressed="true"] { border-color: var(--gold); }
 .mode select {
   font: inherit;
   color: var(--cream);
@@ -103,17 +121,6 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   padding: 5px 7px;
 }
 .mode select:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
-#battle-name {
-  position: absolute;
-  top: 11px;
-  right: 12px;
-  color: var(--cream);
-  background: #19201e;
-  border: 1px solid var(--line);
-  padding: 4px 9px;
-  border-radius: 6px;
-  font-size: .79rem;
-}
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

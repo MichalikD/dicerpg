@@ -15,10 +15,13 @@ const Rules = (() => {
       detail: "Brand verursacht nach jeder der nächsten zwei Gegneraktionen 2 Schaden. Erneutes Feuer verlängert die Dauer." },
     shield: { name: "Schild", symbol: "◆", impact: [2, 4, 6], effect: "Rüstung",
       trait: "Hält 2 Gegneraktionen",
-      detail: "Rüstung fängt Schaden ab und hält zwei Gegneraktionen. Erneuter Schild verlängert die Dauer und behält den höheren Wert." },
-    heal: { name: "Heilung", symbol: "+", impact: [2, 4, 6], effect: "Heilung" },
-    ember: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden" },
-    renew: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung" },
+      detail: "Rüstung fängt Schaden ab und hält zwei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Wert aus übriger und neu gewürfelter Rüstung und startet die Dauer neu." },
+    heal: { name: "Heilung", symbol: "+", impact: [2, 4, 6], effect: "Heilung",
+      detail: "Stellt sofort LP bis zum Maximum wieder her." },
+    ember: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden",
+      detail: "Verursacht sofort Schaden. Ein hoher W20-Wurf entfaltet die volle Wirkung." },
+    renew: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung",
+      detail: "Stellt sofort LP bis zum Maximum wieder her." },
   };
   const attacks = [
     { name: "Hieb", damage: 4 },

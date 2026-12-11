@@ -26,9 +26,11 @@
           <div class="map-label" id="encounter">Erkundung</div>
         </div>
         <div class="map-frame" id="battle" hidden>
+          <div class="battle-hud">
+            <p id="battle-round"></p>
+            <div id="battle-vitals"></div>
+          </div>
           <canvas id="battle-art" width="288" height="192" aria-label="Kampfszene"></canvas>
-          <div class="map-label" id="battle-round"></div>
-          <div id="battle-name"></div>
           <div class="map-event" id="map-event" hidden>
             <div id="player-result"></div>
             <div id="enemy-result"></div>
@@ -49,9 +51,19 @@
         </section>
       </section>
       <aside class="panel" aria-label="Spielsteuerung">
-        <div class="vitals">
-          <div><label for="hero-hp">Du <span id="hero-text"></span></label><meter id="hero-hp" min="0"></meter></div>
-          <div id="enemy-vitals" hidden><label for="enemy-hp"><strong id="enemy-name"></strong> <span id="enemy-text"></span></label><meter id="enemy-hp" min="0"></meter></div>
+        <div id="explore-vitals">
+          <div class="vitals" id="vitals">
+            <div>
+              <label for="hero-hp">Du <span id="hero-text"></span></label>
+              <meter id="hero-hp" min="0"></meter>
+              <p class="combat-status" id="armor-status" hidden></p>
+            </div>
+            <div id="enemy-vitals" hidden>
+              <label for="enemy-hp"><strong id="battle-name"></strong> <span id="enemy-text"></span></label>
+              <meter id="enemy-hp" min="0"></meter>
+              <p class="combat-status" id="burn-status" hidden></p>
+            </div>
+          </div>
         </div>
         <dl class="stats" aria-label="Charakterwerte">
           <div><dt>Ebene</dt><dd id="level-stat"></dd></div>
@@ -69,6 +81,14 @@
           <h2 id="die-title">Dein W6</h2>
           <p class="roll-bands">W20-Werte für 1–6 / 7–15 / 16–20</p>
           <ol id="faces" class="faces"></ol>
+          <section id="ability-inspector" aria-labelledby="inspected-name" hidden>
+            <div aria-live="polite">
+              <h3 id="inspected-name"></h3>
+              <p id="inspected-detail"></p>
+              <dl class="ability-tiers" id="inspected-tiers"></dl>
+            </div>
+            <button type="button" class="primary" id="confirm-reward" hidden></button>
+          </section>
         </section>
         <label class="mode" for="dice-mode">Würfeln
           <select id="dice-mode">
