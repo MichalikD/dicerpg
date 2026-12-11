@@ -21,9 +21,14 @@
     </header>
     <div class="game">
       <section class="scene" aria-label="Ruine">
-        <div class="map-frame">
+        <div class="map-frame" id="map-frame">
           <canvas id="map" width="288" height="192" aria-label="Karte der Moosruine"></canvas>
           <div class="map-label" id="encounter">Erkundung</div>
+        </div>
+        <div class="map-frame" id="battle" hidden>
+          <canvas id="battle-art" width="288" height="192" aria-label="Kampfszene"></canvas>
+          <div class="map-label" id="battle-round"></div>
+          <div id="battle-name"></div>
           <div class="map-event" id="map-event" hidden>
             <div id="player-result"></div>
             <div id="enemy-result"></div>
@@ -46,15 +51,16 @@
       <aside class="panel" aria-label="Spielsteuerung">
         <div class="vitals">
           <div><label for="hero-hp">Du <span id="hero-text"></span></label><meter id="hero-hp" min="0"></meter></div>
-          <div><label for="enemy-hp">Steinwächter <span id="enemy-text"></span></label><meter id="enemy-hp" min="0"></meter></div>
+          <div id="enemy-vitals" hidden><label for="enemy-hp"><strong id="enemy-name"></strong> <span id="enemy-text"></span></label><meter id="enemy-hp" min="0"></meter></div>
         </div>
+        <p id="stats"></p>
         <div class="step" id="step">
           <p id="intent" class="intent" hidden></p>
           <h2 id="stage" tabindex="-1"></h2>
           <p id="instruction"></p>
           <div id="actions" class="actions"></div>
         </div>
-        <section class="die-area" aria-labelledby="die-title">
+        <section class="die-area" id="die-area" aria-labelledby="die-title">
           <h2 id="die-title">Dein W6</h2>
           <ol id="faces" class="faces"></ol>
         </section>
