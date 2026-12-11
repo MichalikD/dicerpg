@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#141918">
   <title>Dice RPG · Die Moosruine</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="rules.js"></script>
   <script defer src="ruin.js"></script>
+  <script defer src="rules.js"></script>
   <script defer src="game.js"></script>
 </head>
 <body>
@@ -24,6 +24,7 @@
         <div class="map-frame">
           <canvas id="map" width="288" height="192" aria-label="Karte der Moosruine"></canvas>
           <div class="map-label" id="encounter">Erkundung</div>
+          <div class="map-event" id="map-event" hidden></div>
         </div>
         <div class="scene-footer">
           <p id="controls-help">Bewege dich mit WASD oder den Pfeiltasten.</p>
@@ -54,7 +55,13 @@
           <h2 id="die-title">Dein W6</h2>
           <ol id="faces" class="faces"></ol>
         </section>
-        <label class="mode"><input id="physical" type="checkbox"> Mit echten Würfeln spielen</label>
+        <label class="mode" for="dice-mode">Würfeln
+          <select id="dice-mode">
+            <option value="virtual">Beide virtuell</option>
+            <option value="mixed">Nur W20 echt</option>
+            <option value="physical">Beide echt</option>
+          </select>
+        </label>
       </aside>
     </div>
   </main>

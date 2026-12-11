@@ -4,7 +4,8 @@ const get = id => document.getElementById(id);
 const arena = get("map");
 const actions = get("actions");
 const faces = get("faces");
-const physical = get("physical");
+const diceMode = get("dice-mode");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const log = get("log");
 const directions = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 const keys = {
@@ -16,6 +17,7 @@ let hero = { ...Ruin.start };
 let fight = null;
 let awaitingPower = false;
 let rewardFace = null;
+let feedback = null;
 
 function narrate(message) {
   const entry = document.createElement("li");
@@ -26,11 +28,12 @@ function narrate(message) {
 
 function renderAfterAction() {
   render();
-  get("stage").focus({ preventScroll: true });
+  (get("roll-value") || get("stage")).focus({ preventScroll: true });
 }
 
 function startFight(deck, rematch = false) {
-  fight = Rules.beginFight(deck, rematch);
+  fight = Rules.beginFight(hero, deck, rematch);
+  feedback = null;
   awaitingPower = false;
   rewardFace = null;
   narrate(rematch ? "Der Steinwächter erhebt sich erneut. Beide starten mit vollen LP." : "Der Steinwächter erwacht.");
@@ -40,6 +43,7 @@ function startFight(deck, rematch = false) {
 function reset() {
   hero = { ...Ruin.start };
   fight = null;
+  feedback = null;
   awaitingPower = false;
   rewardFace = null;
   log.replaceChildren();
@@ -47,17 +51,24 @@ function reset() {
   renderAfterAction();
 }
 
-function step(direction) {
-  if (fight) return;
+function adjacent(direction, from) {
   const [dx, dy] = directions[direction];
-  const next = { x: hero.x + dx, y: hero.y + dy };
-  if (!Ruin.walkable(next.x, next.y)) return;
-  hero = next;
-  if (Math.abs(hero.x - Ruin.enemy.x) + Math.abs(hero.y - Ruin.enemy.y) <= 3) {
-    startFight();
-  } else {
-    Ruin.paint(arena, hero, true);
+  return { x: from.x + dx, y: from.y + dy };
+}
+
+function step(direction) {
+  moveTo(adjacent(direction, fight?.heroCell ?? hero));
+}
+
+function moveTo(next) {
+  if (fight) {
+    if (!awaitingPower && Rules.move(fight, next)) renderAfterAction();
+    return;
   }
+  if (Rules.distance(hero, next) !== 1 || !Ruin.walkable(next.x, next.y)) return;
+  hero = next;
+  if (Rules.distance(hero, Ruin.enemy) <= 3) startFight();
+  else Ruin.paint(arena, hero, Ruin.enemy);
 }
 
 function button(label, handler, primary = false) {
@@ -70,7 +81,7 @@ function button(label, handler, primary = false) {
 }
 
 function rollControl(sides, handler) {
-  if (!physical.checked) {
+  if (diceMode.value === "virtual" || (diceMode.value === "mixed" && sides === 6)) {
     actions.append(button(`W${sides} würfeln`, () => handler(1 + Math.floor(Math.random() * sides)), true));
     return;
   }
@@ -106,11 +117,33 @@ function showStep(title, description) {
 }
 
 function resolve(action, roll) {
-  const report = Rules.resolve(fight, action, roll);
-  if (!report.length) return;
+  const encounter = fight;
+  feedback = Rules.playerAction(fight, action, roll);
+  if (!feedback) return;
   awaitingPower = false;
-  report.forEach(narrate);
-  renderAfterAction();
+  narrate(feedback.report);
+  if (fight.phase !== "respond") {
+    narrate("Der Steinwächter bricht zusammen.");
+    renderAfterAction();
+    return;
+  }
+  render();
+  window.setTimeout(() => {
+    if (fight !== encounter) return;
+    feedback = Rules.enemyAction(fight);
+    narrate(feedback.report);
+    render();
+    if (fight.phase === "lost") {
+      get("stage").focus({ preventScroll: true });
+      return;
+    }
+    window.setTimeout(() => {
+      if (fight !== encounter) return;
+      Rules.nextTurn(fight);
+      feedback = null;
+      renderAfterAction();
+    }, reducedMotion.matches ? 220 : 460);
+  }, reducedMotion.matches ? 120 : 280);
 }
 
 function setHealth(id, amount, max) {
@@ -159,8 +192,22 @@ function prepareRematch(id) {
 
 function render() {
   const phase = fight?.phase ?? "explore";
-  const inCombat = ["ability", "action"].includes(phase);
-  Ruin.paint(arena, hero, !fight || fight.enemy > 0);
+  const inCombat = ["ability", "action", "respond", "result"].includes(phase);
+  const position = fight?.heroCell ?? hero;
+  const canStep = phase === "action" && !awaitingPower;
+  const steps = canStep ? Object.keys(directions).map(direction => adjacent(direction, position))
+    .filter(cell => Rules.canMove(fight, cell)) : [];
+  const announced = inCombat && phase !== "result";
+  Ruin.paint(arena, position, !fight ? Ruin.enemy : fight.enemy ? fight.enemyCell : null, {
+    steps,
+    danger: announced ? fight.intent.cells : feedback?.cells,
+    path: announced ? fight.intent.path : null,
+    impact: Boolean(feedback?.cells),
+    feedback,
+  });
+  const mapEvent = get("map-event");
+  mapEvent.hidden = !feedback;
+  if (feedback) mapEvent.textContent = `${feedback.label} · ${feedback.indicator}`;
   get("encounter").textContent = inCombat
     ? `${fight.rematch ? "Rückkampf" : "Kampf"} · Runde ${fight.turn}`
     : { explore: "Erkundung", reward: "Sieg", won: "Rückkampf gewonnen", lost: "Niederlage" }[phase];
@@ -168,16 +215,22 @@ function render() {
   setHealth("enemy", fight?.enemy ?? Rules.maxHealth.enemy, Rules.maxHealth.enemy);
   get("restart").hidden = !fight;
   get("controls-help").textContent = inCombat
-    ? "Deine Aktionen stehen im Kampfmenü."
+    ? (canStep ? "Ein Schritt frei. Rote Felder zeigen den nächsten Angriff." : "Rote Felder zeigen den Angriffsbereich.")
     : phase === "explore" ? "Bewege dich mit WASD oder den Pfeiltasten." : "Der Kampf ist beendet.";
   document.querySelectorAll("[data-move]").forEach(control => {
-    control.disabled = phase !== "explore";
+    const next = adjacent(control.dataset.move, position);
+    control.disabled = phase !== "explore" && (!canStep || !Rules.canMove(fight, next));
   });
   const intent = get("intent");
-  intent.hidden = !inCombat;
-  if (inCombat) {
-    const attack = Rules.intent(fight);
-    intent.textContent = `${attack.name} · ${attack.hint}`;
+  intent.hidden = !announced;
+  if (announced) {
+    const attack = fight.intent;
+    const onField = cell => Rules.distance(position, cell) === 0;
+    const threatened = attack.cells.some(onField);
+    const onPath = attack.path?.some(onField);
+    const danger = onPath ? "Du stehst im Weg des Ansturms."
+      : threatened ? "Du stehst im Angriffsbereich." : "Dein Feld ist frei.";
+    intent.textContent = `${attack.name} · ${attack.damage} Schaden. ${danger}`;
   }
   actions.replaceChildren();
   renderFaces();
@@ -199,7 +252,8 @@ function render() {
       const ability = Rules.abilities[fight.faces[fight.face - 1]];
       const [low, medium, high] = ability.impact;
       const outcomes = `${ability.effect}: 1–6 → ${low}, 7–15 → ${medium}, 16–20 → ${high}.`;
-      showStep(ability.name, outcomes);
+      const range = ability.range ? ` Reichweite: ${ability.range} ${ability.range === 1 ? "Feld" : "Felder"}.` : "";
+      showStep(ability.name, outcomes + range);
       if (awaitingPower) {
         rollControl(20, roll => resolve("cast", roll));
         actions.append(button("Zurück zur Aktionswahl", () => {
@@ -207,17 +261,30 @@ function render() {
           renderAfterAction();
         }));
       } else {
-        actions.append(
-          button("Einsetzen · W20", () => {
+        const cast = button("Einsetzen · W20", () => {
+          if (diceMode.value === "virtual") resolve("cast", 1 + Math.floor(Math.random() * 20));
+          else {
             awaitingPower = true;
             renderAfterAction();
-          }, true),
-          button("Schneller Schlag · 2 Schaden", () => resolve("jab")),
-          button("Ausweichen", () => resolve("dodge")),
-        );
+          }
+        }, true);
+        const melee = button("Schneller Schlag · 3 Schaden", () => resolve("jab"));
+        const ranged = button("Kieselwurf · 1 Schaden", () => resolve("sling"));
+        for (const [control, candidate] of [[cast, ability], [melee, Rules.jab], [ranged, Rules.sling]]) {
+          const reason = Rules.targeting(fight, candidate);
+          if (reason) {
+            control.disabled = true;
+            control.textContent += ` · ${reason}`;
+          }
+        }
+        actions.append(cast, melee, ranged, button("Deckung · Blockt 2", () => resolve("brace")));
       }
       break;
     }
+    case "respond":
+    case "result":
+      showStep(feedback.label, feedback.report);
+      break;
     case "reward":
       showStep("Eine Würfelseite austauschen", rewardFace
         ? `Seite ${rewardFace} ist gewählt. Wähle ihre neue Fähigkeit für den Rückkampf.`
@@ -243,12 +310,21 @@ function render() {
 }
 
 get("restart").addEventListener("click", reset);
-physical.addEventListener("change", render);
+diceMode.addEventListener("change", () => {
+  if (awaitingPower) awaitingPower = false;
+  render();
+});
+arena.addEventListener("click", event => {
+  const rect = arena.getBoundingClientRect();
+  const x = Math.floor((event.clientX - rect.left) / rect.width * arena.width / Ruin.size);
+  const y = Math.floor((event.clientY - rect.top) / rect.height * arena.height / Ruin.size);
+  moveTo({ x, y });
+});
 document.querySelectorAll("[data-move]").forEach(control => {
   control.addEventListener("click", () => step(control.dataset.move));
 });
 document.addEventListener("keydown", event => {
-  if (fight || event.ctrlKey || event.altKey || event.metaKey || event.target.matches("input, select, textarea")) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.target.matches("input, select, textarea")) return;
   const direction = keys[event.key.toLowerCase()];
   if (!direction) return;
   event.preventDefault();
