@@ -53,15 +53,20 @@
           <div><label for="hero-hp">Du <span id="hero-text"></span></label><meter id="hero-hp" min="0"></meter></div>
           <div id="enemy-vitals" hidden><label for="enemy-hp"><strong id="enemy-name"></strong> <span id="enemy-text"></span></label><meter id="enemy-hp" min="0"></meter></div>
         </div>
-        <p id="stats"></p>
+        <dl class="stats" aria-label="Charakterwerte">
+          <div><dt>Ebene</dt><dd id="level-stat"></dd></div>
+          <div><dt>Initiative</dt><dd id="initiative-stat"></dd></div>
+          <div><dt>Grundschaden</dt><dd id="damage-stat"></dd></div>
+        </dl>
         <div class="step" id="step">
-          <p id="intent" class="intent" hidden></p>
+          <p id="opening" class="intent" hidden>Deine Initiative gibt dir einen freien Eröffnungszug.</p>
           <h2 id="stage" tabindex="-1"></h2>
           <p id="instruction"></p>
           <div id="actions" class="actions"></div>
         </div>
         <section class="die-area" id="die-area" aria-labelledby="die-title">
           <h2 id="die-title">Dein W6</h2>
+          <p class="roll-bands">W20-Werte für 1–6 / 7–15 / 16–20</p>
           <ol id="faces" class="faces"></ol>
         </section>
         <label class="mode" for="dice-mode">Würfeln

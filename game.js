@@ -104,12 +104,13 @@ function step(direction) {
 function moveTo(next) {
   const distance = Math.abs(hero.x - next.x) + Math.abs(hero.y - next.y);
   if (fight || journey !== "explore" || distance !== 1 || !Ruin.walkable(level, next.x, next.y)) return;
-  const object = level.objects.find(item => item.x === next.x && item.y === next.y && !cleared.has(item));
-  notice = "";
-  if (object?.type === "enemy") {
-    startFight(object);
+  const enemy = Ruin.nearbyEnemy(level, next, cleared);
+  if (enemy) {
+    startFight(enemy);
     return;
   }
+  const object = level.objects.find(item => item.x === next.x && item.y === next.y && !cleared.has(item));
+  notice = "";
   hero = next;
   if (object?.type === "chest") {
     const restored = Math.min(7, stats.life - health);
@@ -221,7 +222,10 @@ function renderFaces() {
     icon.setAttribute("aria-hidden", "true");
     icon.textContent = ability.symbol;
     top.append(icon);
-    face.append(top, ability.name);
+    const values = document.createElement("span");
+    values.className = "face-values";
+    values.textContent = `${Rules.impact(ability, stats).join(" / ")} ${ability.effect}`;
+    face.append(top, ability.name, values);
     item.append(face);
     faces.append(item);
   });
@@ -268,22 +272,15 @@ function render() {
     get("enemy-name").textContent = fight.opponent.name;
     setHealth("enemy", fight.enemy, fight.opponent.health);
   }
-  get("stats").hidden = Boolean(fight);
-  get("stats").textContent = `Initiative ${stats.initiative} · Grundschaden +${stats.damage}`;
+  get("level-stat").textContent = floorIndex + 1;
+  get("initiative-stat").textContent = stats.initiative;
+  get("damage-stat").textContent = `+${stats.damage}`;
   get("restart").hidden = false;
   get("controls-help").parentElement.hidden = phase !== "explore";
-  get("die-area").hidden = !fight;
-  const intent = get("intent");
-  intent.hidden = !inCombat;
-  if (inCombat) {
-    const attack = fight.intent;
-    const damage = Rules.enemyDamage(fight);
-    intent.textContent = damage ? `${attack.name} · ${damage} Schaden`
-      : attack.name === "Eröffnungszug" ? "Deine Initiative gibt dir einen freien Eröffnungszug."
-      : `${fight.opponent.name} holt aus und greift diese Runde nicht an.`;
-  }
+  const opening = get("opening");
+  opening.hidden = !inCombat || fight.intent.name !== "Eröffnungszug";
   actions.replaceChildren();
-  if (fight) renderFaces();
+  renderFaces();
 
   switch (phase) {
     case "explore":
@@ -298,11 +295,9 @@ function render() {
       break;
     case "action": {
       const ability = Rules.abilities[fight.faces[fight.face - 1]];
-      const { name, effect, amount } = fight.intent.fallback;
-      const [low, , high] = ability.impact;
-      const bonus = ability.effect === "Schaden" ? stats.damage : 0;
-      const fallbackAmount = effect === "Schaden" ? amount + stats.damage : amount;
-      showStep(`W6: ${fight.face} · ${ability.name}`, `W20: ${low + bonus}–${high + bonus} ${ability.effect}.`);
+      const { name, damage, block } = Rules.cautious;
+      const [low, , high] = Rules.impact(ability, stats);
+      showStep(`W6: ${fight.face} · ${ability.name}`, `W20: ${low}–${high} ${ability.effect}.`);
       if (awaitingPower) {
         rollControl(20, roll => resolve("cast", roll));
         actions.append(button("Zurück", () => {
@@ -318,7 +313,7 @@ function render() {
               renderAfterAction();
             }
           }, true),
-          button(`${name} · ${fallbackAmount} ${effect}`, () => resolve("fallback")),
+          button(`${name} · ${damage + stats.damage} Schaden, ${block} Block`, () => resolve("fallback")),
         );
       }
       break;
@@ -329,7 +324,7 @@ function render() {
         : "Wähle unten eine Seite deines W6 aus oder erkunde weiter.");
       Rules.rewards.forEach(id => {
         const ability = Rules.abilities[id];
-        const control = button(`${ability.name} · ${ability.impact.join(" / ")} ${ability.effect}`, () => replaceFace(id));
+        const control = button(`${ability.name} · ${Rules.impact(ability, stats).join(" / ")} ${ability.effect}`, () => replaceFace(id));
         control.disabled = rewardFace === null;
         actions.append(control);
       });
