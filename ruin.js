@@ -25,10 +25,10 @@ const Ruin = (() => {
           text: "Inschrift: Der Steinwächter holt oft aus. Sein Wuchthieb trifft schwer. Im Nordgang ruht ein Waffenvorrat." },
         { type: "chest", x: 3, y: 3 },
         { type: "enemy", id: "moosling", x: 6, y: 3, name: "Moosling", health: 13,
-          initiative: 0, power: -1, hue: "moss", rewards: [] },
+          initiative: 0, power: -1, hue: "moss", gold: 3 },
         { type: "cache", x: 7, y: 3, guard: "moosling", rewards: ["iron", "ember"] },
         { type: "enemy", x: 13, y: 5, name: "Steinwächter", health: 21,
-          initiative: 2, power: 0, hue: "stone", guardian: true,
+          initiative: 2, power: 0, hue: "stone", gold: 6, guardian: true,
           attacks: ["light", "heavy", "heavy", "wait", "wait", "wait"] },
         { type: "exit", x: 16, y: 2 },
       ],
@@ -52,11 +52,94 @@ const Ruin = (() => {
       ],
       objects: [
         { type: "chest", x: 2, y: 8 },
-        { type: "enemy", x: 13, y: 7, name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", guardian: true },
+        { type: "enemy", x: 13, y: 7, name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, guardian: true, rewards: ["renew"] },
         { type: "exit", x: 16, y: 3 },
       ],
     },
   ];
+  const alternatives = [
+    {
+      name: "Wurzelgänge",
+      start: { x: 2, y: 8 },
+      tiles: [
+        "##################",
+        "##mm#mmm##mm#mmm##",
+        "#m......#.......m#",
+        "#...#...#...o....#",
+        "#.......#........#",
+        "#...##..###......#",
+        "#................#",
+        "#..~~~...........#",
+        "#m....#.........m#",
+        "#.....#..........#",
+        "##mm##m##mmm##mm##",
+        "##################",
+      ],
+      objects: [
+        { type: "inscription", x: 2, y: 7, text: "Inschrift: Der Wächter am Osttor holt oft aus. Hinter den Wurzeln im Norden liegt Werkzeug." },
+        { type: "chest", x: 2, y: 3 },
+        { type: "enemy", id: "moosling", x: 6, y: 4, name: "Moosling", health: 13,
+          initiative: 0, power: -1, hue: "moss", gold: 3 },
+        { type: "cache", x: 7, y: 2, guard: "moosling", rewards: ["iron", "renew"] },
+        { ...levels[0].objects.find(object => object.guardian), x: 14, y: 6 },
+        { type: "exit", x: 16, y: 3 },
+      ],
+    },
+    {
+      name: "Die Zisterne",
+      start: { x: 2, y: 2 },
+      tiles: [
+        "##################",
+        "##mm#mmm##mm#mmm##",
+        "#......##........#",
+        "#..~...##...o....#",
+        "#..~.............#",
+        "#....o...#.......#",
+        "#....#####.......#",
+        "#................#",
+        "#m...~~...#.....m#",
+        "#....~~...#......#",
+        "##mm##m##mmm##mm##",
+        "##################",
+      ],
+      objects: [
+        { type: "chest", x: 2, y: 8 },
+        { type: "enemy", x: 7, y: 8, name: "Quelltier", health: 14, initiative: 1,
+          power: 0, hue: "moss", gold: 4 },
+        { ...levels[1].objects.find(object => object.guardian), x: 13, y: 5, rewards: ["ember"] },
+        { type: "exit", x: 16, y: 2 },
+      ],
+    },
+  ];
+  const bossLevel = {
+    name: "Herz der Ruine",
+    start: { x: 2, y: 8 },
+    tiles: [
+      "##################",
+      "##mm#mmm##mm#mmm##",
+      "#m.....m.........#",
+      "#...o.........o..#",
+      "#.......##.......#",
+      "#m......##......m#",
+      "#................#",
+      "#.....~~.........#",
+      "#m..............m#",
+      "#...........o....#",
+      "##mm##m##mmm##mm##",
+      "##################",
+    ],
+    objects: [
+      { type: "inscription", x: 3, y: 8, text: "Das Siegel am Osttor gehört dem Wurzelkoloss." },
+      { type: "enemy", x: 13, y: 5, name: "Wurzelkoloss", health: 30, initiative: 2,
+        power: 1, hue: "stone", gold: 10, guardian: true, boss: true,
+        attacks: ["light", "light", "heavy", "wait"] },
+      { type: "exit", x: 16, y: 2 },
+    ],
+  };
+
+  function createRun(random = Math.random) {
+    return levels.map((level, index) => random() < 0.5 ? level : alternatives[index]).concat(bossLevel);
+  }
   const stone = ["#394b43", "#3e5045", "#445347", "#435348", "#4a5749"];
 
   const guardians = {
@@ -239,5 +322,5 @@ const Ruin = (() => {
     if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 181, 50, 5);
   }
 
-  return { size, levels, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
+  return { size, levels, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
 })();

@@ -3,7 +3,6 @@
 const Rules = (() => {
   const baseStats = { life: 22, damage: 0, initiative: 1 };
   const initialFaces = ["blade", "fire", "shield", "heal", "blade", "fire"];
-  const rewards = ["ember", "renew"];
   const dice = { w6: 6, w20: 20 };
   const effects = { armorTurns: 2, maxArmor: 6, burnTurns: 2, burnDamage: 2, stagger: 3 };
   const abilities = {
@@ -146,6 +145,7 @@ const Rules = (() => {
   function resolve(fight, random = Math.random) {
     if (fight.phase !== "action") return null;
     const { w6, w20 } = fight.roll;
+    const round = fight.turn;
     const ability = abilityFor(fight);
     const stagger = fight.faces[w6 - 1] === "blade" && w20 >= 16 ? effects.stagger : 0;
     const player = `W6 ${w6} · W20 ${w20} · ${ability.name}: ${applyAbility(fight)}`;
@@ -168,9 +168,9 @@ const Rules = (() => {
       fight.roll = null;
       fight.intent = chooseIntent(fight.opponent, random);
     }
-    return { player, enemy: events.join(" · ") };
+    return { player, enemy: events.join(" · "), face: w6, round };
   }
 
-  return { baseStats, initialFaces, rewards, dice, abilities, beginFight, validRoll, commitRoll,
+  return { baseStats, initialFaces, dice, abilities, beginFight, validRoll, commitRoll,
     reroll, abilityFor, rolledAmount, resolve, impact };
 })();

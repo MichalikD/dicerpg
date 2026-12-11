@@ -148,3 +148,6 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 }
 .roll-fields label { grid-column: auto; display: grid; gap: 3px; min-width: 0; }
 .veto-options button { font-size: .82rem; padding-inline: 5px; }
+.deck-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.face.last-used { box-shadow: inset 0 0 0 1px var(--mint); }
+.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

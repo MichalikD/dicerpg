@@ -18,20 +18,34 @@ const upgrades = [
   { stat: "life", amount: 5, label: "Max. Leben +5 · Mehr LP pro Kampf" },
 ];
 
+const classes = [
+  { name: "Abenteurer", faces: Rules.initialFaces, summary: "2 Klingenhiebe · 2 Feuerstöße · Schild · Heilung" },
+  { name: "Schildwächter", faces: ["blade", "blade", "fire", "shield", "shield", "heal"],
+    summary: "2 Klingenhiebe · Feuerstoß · 2 Schilde · Heilung" },
+  { name: "Brandwirker", faces: ["fire", "fire", "fire", "blade", "shield", "heal"],
+    summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
+];
+const shop = { potion: 4, heal: 8, copy: 4, abilities: ["blade", "fire", "shield", "heal"] };
+const abilityCap = 6;
 let floorIndex = 0;
-let level = Ruin.levels[floorIndex];
+let runLevels = [];
+let level = Ruin.levels[0];
 let hero = { ...level.start };
 let stats = { ...Rules.baseStats };
 let health = stats.life;
+let gold = 0;
+let potionBought = false;
 let deck = [...Rules.initialFaces];
+let collection = {};
+let selectedSlot = null;
+let returnFromDeck = "explore";
 let known = new Set();
 let cleared = new Set();
 let notice = "";
-let journey = "explore";
+let journey = "class";
 let fight = null;
 let cache = null;
 let rerollTarget = null;
-let rewardFace = null;
 let rewardAbility = null;
 let inspectedAbility = null;
 let inspectedFace = null;
@@ -61,7 +75,7 @@ function startFight(opponent) {
 }
 
 function enterLevel() {
-  level = Ruin.levels[floorIndex];
+  level = runLevels[floorIndex];
   hero = { ...level.start };
   known = new Set();
   cleared = new Set();
@@ -74,15 +88,87 @@ function enterLevel() {
 
 function reset() {
   floorIndex = 0;
+  runLevels = [];
+  level = Ruin.levels[0];
+  hero = { ...level.start };
   stats = { ...Rules.baseStats };
   health = stats.life;
+  gold = 0;
+  known = new Set();
+  cleared = new Set();
+  notice = "";
+  potionBought = false;
   deck = [...Rules.initialFaces];
+  collection = {};
+  selectedSlot = null;
   fight = null;
+  cache = null;
   feedback = null;
   rerollTarget = null;
+  journey = "class";
   clearRewardSelection();
   log.replaceChildren();
+  renderAfterAction();
+}
+
+function beginRun(selectedClass) {
+  deck = [...selectedClass.faces];
+  collection = {};
+  for (const id of deck) collection[id] = (collection[id] ?? 0) + 1;
+  runLevels = Ruin.createRun();
+  narrate(`Du beginnst als ${selectedClass.name}.`);
   enterLevel();
+}
+
+function collectAbility(id) {
+  const count = collection[id] ?? 0;
+  if (count >= abilityCap) return false;
+  collection[id] = count + 1;
+  narrate(`${Rules.abilities[id].name} kommt in deine Sammlung (${collection[id]}/${abilityCap}).`);
+  return true;
+}
+
+function purchase(id) {
+  if (id === "potion") {
+    if (potionBought || gold < shop.potion || health === stats.life) return;
+    const recovery = Math.min(stats.life - health, shop.heal);
+    gold -= shop.potion;
+    health += recovery;
+    potionBought = true;
+    narrate(`Heiltrank gekauft. Du erhältst ${recovery} LP zurück.`);
+  } else {
+    if (gold < shop.copy || !shop.abilities.includes(id) || !collectAbility(id)) return;
+    gold -= shop.copy;
+    inspectedAbility = id;
+    inspectedFace = null;
+  }
+  renderAfterAction();
+}
+
+function openDeck() {
+  returnFromDeck = journey;
+  journey = "deck";
+  selectedSlot = null;
+  clearRewardSelection();
+  renderAfterAction();
+}
+
+function leaveDeck() {
+  journey = returnFromDeck;
+  selectedSlot = null;
+  clearRewardSelection();
+  renderAfterAction();
+}
+
+function equipped(id) {
+  return deck.filter(face => face === id).length;
+}
+
+function equip(id) {
+  if (journey !== "deck" || selectedSlot === null || equipped(id) >= (collection[id] ?? 0)) return;
+  deck[selectedSlot] = id;
+  inspectedAbility = id;
+  renderAfterAction();
 }
 
 function exitUnlocked() {
@@ -136,7 +222,8 @@ function moveTo(next) {
     if (!exitUnlocked()) {
       notice = "Der Ausgang ist versiegelt. Besiege den Wächter dieser Ebene.";
     } else {
-      journey = floorIndex + 1 < Ruin.levels.length ? "upgrade" : "finished";
+      potionBought = false;
+      journey = floorIndex + 1 < runLevels.length ? "shop" : "finished";
       renderAfterAction();
       return;
     }
@@ -146,7 +233,7 @@ function moveTo(next) {
 
 function upgrade({ stat, amount, label }) {
   stats[stat] += amount;
-  health = stats.life;
+  if (stat === "life") health += amount;
   floorIndex++;
   narrate(label);
   enterLevel();
@@ -242,6 +329,10 @@ function resolve() {
   if (!result) return;
   feedback = result;
   rerollTarget = null;
+  if (fight.phase === "reward") {
+    gold += fight.opponent.gold;
+    narrate(`Sieg: +${fight.opponent.gold} Gold.`);
+  }
   narrate(result.player);
   narrate(result.enemy);
   renderAfterAction();
@@ -255,11 +346,10 @@ function setHealth(id, amount, max) {
 
 function offeredAbilities() {
   if (cache) return cache.rewards;
-  return fight?.phase === "reward" ? fight.opponent.rewards ?? Rules.rewards : [];
+  return fight?.phase === "reward" ? fight.opponent.rewards ?? [] : [];
 }
 
 function clearRewardSelection() {
-  rewardFace = null;
   rewardAbility = null;
   inspectedAbility = null;
   inspectedFace = null;
@@ -271,17 +361,18 @@ function renderFaces() {
     const ability = Rules.abilities[id];
     const item = document.createElement("li");
     const number = index + 1;
-    const canReplace = offeredAbilities().length > 0;
+    const editing = journey === "deck";
     const face = button("", () => {
       inspectedAbility = id;
       inspectedFace = number;
-      if (canReplace) rewardFace = number;
+      if (editing) selectedSlot = index;
       render();
       faces.children[index].firstElementChild.focus();
     });
     face.classList.add("face");
-    face.classList.toggle("active", !canReplace && fight?.roll?.w6 === number);
-    face.setAttribute("aria-pressed", String((canReplace ? rewardFace : inspectedFace) === number));
+    face.classList.toggle("active", fight?.roll?.w6 === number);
+    face.classList.toggle("last-used", Boolean(fight && !fight.roll && feedback?.face === number));
+    face.setAttribute("aria-pressed", String(editing ? selectedSlot === index : inspectedFace === number));
     face.setAttribute("aria-controls", "ability-inspector");
     const top = document.createElement("span");
     top.className = "face-top";
@@ -311,10 +402,7 @@ function leaveBattle() {
   cleared.add(fight.opponent);
   health = fight.hero;
   notice = fight.opponent.guardian ? "Das Siegel am Ausgang ist gebrochen." : `${fight.opponent.name} ist besiegt.`;
-  if (fight.phase === "reward" && rewardAbility) {
-    inspectedAbility = null;
-    inspectedFace = null;
-  }
+  clearRewardSelection();
   fight = null;
   feedback = null;
   renderAfterAction();
@@ -325,7 +413,8 @@ function renderAbilityInspector() {
   const confirm = get("confirm-reward");
   const ability = Rules.abilities[inspectedAbility];
   panel.hidden = !ability;
-  confirm.hidden = !offeredAbilities().includes(rewardAbility) || !rewardFace;
+  confirm.hidden = !offeredAbilities().includes(rewardAbility);
+  confirm.disabled = !confirm.hidden && (collection[rewardAbility] ?? 0) >= abilityCap;
   if (!ability) return;
   get("inspected-name").textContent = ability.name;
   get("inspected-detail").textContent = ability.detail;
@@ -341,15 +430,9 @@ function renderAbilityInspector() {
     tiers.append(row);
   });
   if (!confirm.hidden) {
-    confirm.textContent = `Seite ${rewardFace} durch ${Rules.abilities[rewardAbility].name} ersetzen`;
+    confirm.textContent = confirm.disabled ? "Bereits sechs Kopien gesammelt"
+      : `${Rules.abilities[rewardAbility].name} aufnehmen`;
   }
-}
-
-function replaceFace(id) {
-  const previous = Rules.abilities[deck[rewardFace - 1]].name;
-  deck[rewardFace - 1] = id;
-  narrate(`Seite ${rewardFace}: ${previous} → ${Rules.abilities[id].name}.`);
-  finishReward();
 }
 
 function finishReward(take = true) {
@@ -358,7 +441,7 @@ function finishReward(take = true) {
     return;
   }
   if (take) cleared.add(cache);
-  notice = take ? "Du hast den W6 für den Wächter umgerüstet." : "Der Waffenvorrat bleibt im Nordgang.";
+  notice = take ? "Der Fund ist in deiner Sammlung. Du kannst jetzt deinen W6 umbauen." : "Der Waffenvorrat bleibt im Nordgang.";
   cache = null;
   journey = "explore";
   clearRewardSelection();
@@ -382,10 +465,10 @@ function render() {
     const lit = Ruin.visibleTiles(level, hero);
     for (const tile of lit) known.add(tile);
     Ruin.paint(arena, level, hero, known, lit, cleared, exitUnlocked());
-    get("encounter").textContent = `Ebene ${floorIndex + 1} · ${level.name}`;
+    get("encounter").textContent = phase === "class" ? "Neuer Lauf" : `Ebene ${floorIndex + 1} · ${level.name}`;
   }
   get("map-event").hidden = !feedback;
-  get("player-result").textContent = feedback?.player ?? "";
+  get("player-result").textContent = feedback ? `Letzter Zug · Runde ${feedback.round} · ${feedback.player}` : "";
   get("enemy-result").textContent = feedback?.enemy ?? "";
   setHealth("hero", fight?.hero ?? health, stats.life);
   get("enemy-vitals").hidden = !fight;
@@ -395,7 +478,10 @@ function render() {
   get("level-stat").textContent = floorIndex + 1;
   get("initiative-stat").textContent = stats.initiative;
   get("damage-stat").textContent = `+${stats.damage}`;
-  get("restart").hidden = false;
+  get("gold-stat").textContent = gold;
+  get("restart").hidden = phase === "class";
+  get("die-area").hidden = phase === "class";
+  get("edit-deck").hidden = phase !== "explore" && phase !== "shop";
   get("controls-help").parentElement.hidden = phase !== "explore";
   const opening = get("opening");
   opening.hidden = !inCombat || fight.intent.name !== "Eröffnungszug";
@@ -414,6 +500,12 @@ function render() {
   renderAbilityInspector();
 
   switch (phase) {
+    case "class":
+      showStep("Startwürfel wählen", "Drei Ebenen bis zum Wurzelkoloss.");
+      for (const candidate of classes) {
+        actions.append(button(`${candidate.name} · ${candidate.summary}`, () => beginRun(candidate)));
+      }
+      break;
     case "explore":
       showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
       break;
@@ -460,17 +552,12 @@ function render() {
     }
     case "reward": {
       const offers = offeredAbilities();
-      if (!offers.length) {
-        showStep("Moosling besiegt", "Der Waffenvorrat im Nordgang ist frei.");
-        actions.append(button("Weiter erkunden", () => finishReward(false), true));
-        break;
-      }
-      showStep(cache ? "Waffenvorrat" : "Eine Würfelseite austauschen", rewardFace
-        ? `Seite ${rewardFace}: ${Rules.abilities[deck[rewardFace - 1]].name}.`
-        : "Sieh dir die neuen Fähigkeiten an und wähle eine Seite deines W6.");
+      const title = cache ? "Waffenvorrat" : `${fight.opponent.name} besiegt · +${fight.opponent.gold} Gold`;
+      const description = offers.length ? "Wähle eine Fähigkeit für deine Sammlung."
+        : fight.opponent.boss ? "Das letzte Siegel ist gebrochen." : "Der Weg liegt vor dir.";
+      showStep(title, description);
       for (const id of offers) {
-        const ability = Rules.abilities[id];
-        const control = button(`${ability.name} ansehen`, () => {
+        const control = button(`${Rules.abilities[id].name} ansehen`, () => {
           rewardAbility = id;
           inspectedAbility = id;
           inspectedFace = null;
@@ -482,30 +569,58 @@ function render() {
         control.setAttribute("aria-controls", "ability-inspector");
         actions.append(control);
       }
-      actions.append(button(cache ? "Später ansehen" : "Weiter erkunden", () => finishReward(false)));
+      actions.append(button(cache ? "Später ansehen" : "Weiter erkunden", () => finishReward(false), !offers.length));
       break;
     }
-    case "lost":
-      showStep("Du bist gefallen", "Versuche den Kampf noch einmal mit vollen Lebenspunkten.");
-      actions.append(button("Kampf erneut versuchen", () => {
-        health = stats.life;
-        startFight(fight.opponent);
+    case "shop": {
+      showStep("Händler", "Kaufe Heilung oder weitere Kopien für deine Sammlung.");
+      const heal = button(`Heiltrank · ${shop.heal} LP · ${shop.potion} Gold`, () => purchase("potion"));
+      heal.disabled = potionBought || gold < shop.potion || health === stats.life;
+      if (potionBought) heal.textContent = "Heiltrank verkauft";
+      else if (health === stats.life) heal.textContent = "Heiltrank · Deine LP sind voll";
+      actions.append(heal);
+      for (const id of shop.abilities) {
+        const count = collection[id] ?? 0;
+        const buy = button(`${Rules.abilities[id].name} kaufen · ${shop.copy} Gold · ${count}/${abilityCap}`, () => purchase(id));
+        buy.disabled = gold < shop.copy || count >= abilityCap;
+        actions.append(buy);
+      }
+      actions.append(button("Weiter zum Abstieg", () => {
+        journey = "upgrade";
+        renderAfterAction();
       }, true));
       break;
+    }
+    case "deck":
+      showStep("W6 umbauen", selectedSlot === null ? "Wähle unten eine Seite deines W6."
+        : `Seite ${selectedSlot + 1} · Wähle eine freie Kopie aus deiner Sammlung.`);
+      for (const [id, count] of Object.entries(collection)) {
+        const inUse = equipped(id);
+        const equipButton = button(`${Rules.abilities[id].name} · ${inUse}/${count} belegt`, () => equip(id));
+        equipButton.disabled = selectedSlot === null || deck[selectedSlot] === id || inUse >= count;
+        actions.append(equipButton);
+      }
+      actions.append(button("Fertig", leaveDeck, true));
+      break;
+    case "lost":
+      showStep("Der Lauf ist beendet", `Du bist auf Ebene ${floorIndex + 1} gefallen.`);
+      actions.append(button("Neuer Lauf", reset, true));
+      break;
     case "upgrade":
-      showStep("Der Weg nach unten", "Wähle eine Aufwertung. Auf der nächsten Ebene startest du mit vollen LP.");
+      showStep("Der Weg nach unten", "Wähle eine Aufwertung. Deine LP werden in die nächste Ebene mitgenommen.");
       for (const choice of upgrades) actions.append(button(choice.label, () => upgrade(choice)));
       break;
     case "finished":
-      showStep("Ruine durchquert", "Du hast den Ausgang der versunkenen Kammern erreicht.");
-      actions.append(button("Neue Erkundung", reset, true));
+      showStep("Ruine durchquert", `Der Wurzelkoloss ist besiegt. Du erreichst den Ausgang mit ${health} LP und ${gold} Gold.`);
+      actions.append(button("Neuer Lauf", reset, true));
       break;
   }
 }
 
 get("restart").addEventListener("click", reset);
+get("edit-deck").addEventListener("click", openDeck);
 get("confirm-reward").addEventListener("click", () => {
-  if (rewardFace && offeredAbilities().includes(rewardAbility)) replaceFace(rewardAbility);
+  if (offeredAbilities().includes(rewardAbility) && collectAbility(rewardAbility)) finishReward();
 });
 diceMode.addEventListener("change", () => {
   render();
@@ -527,4 +642,4 @@ document.addEventListener("keydown", event => {
   step(direction);
 });
 
-enterLevel();
+reset();
