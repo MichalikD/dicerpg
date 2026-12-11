@@ -2,37 +2,121 @@
 
 const Ruin = (() => {
   const size = 16;
-  const levels = [
-    {
-      name: "Mooshallen",
-      start: { x: 2, y: 8 },
-      tiles: [
-        "##################",
-        "##mm#mmm##mm#mmm##",
-        "#m......#........#",
-        "#...o...#.....o..#",
-        "#.......#........#",
-        "#m..##..#.......m#",
-        "#.......###......#",
-        "#.....~..........#",
-        "#m.~~~.~........m#",
-        "#..~~.......o....#",
-        "##mm##m##mmm##mm##",
-        "##################",
-      ],
-      objects: [
-        { type: "inscription", x: 2, y: 7,
-          text: "Inschrift: Der Steinwächter holt oft aus. Sein Wuchthieb trifft schwer. Im Nordgang ruht ein Waffenvorrat." },
-        { type: "chest", x: 3, y: 3 },
-        { type: "enemy", id: "moosling", x: 6, y: 3, name: "Moosling", health: 13,
-          initiative: 0, power: -1, hue: "moss", gold: 3 },
-        { type: "cache", x: 7, y: 3, guard: "moosling", rewards: ["iron", "ember"] },
-        { type: "enemy", x: 13, y: 5, name: "Steinwächter", health: 21,
-          initiative: 2, power: 0, hue: "stone", gold: 6, guardian: true,
-          attacks: ["light", "heavy", "heavy", "wait", "wait", "wait"] },
-        { type: "exit", x: 16, y: 2 },
-      ],
+  const firstFloor = {
+    entry: "hall",
+    rooms: {
+      hall: {
+        name: "Mooshallen",
+        start: { x: 2, y: 5 },
+        tiles: [
+          "##################",
+          "#mmm#mmm##mm#mmm##",
+          "#...............m#",
+          "#...o.....o......#",
+          "#................#",
+          "#......~~........#",
+          "#m.....~~........#",
+          "#................#",
+          "#....oo....o.....#",
+          "#m..............m#",
+          "#m..............m#",
+          "##################",
+        ],
+        objects: [
+          { type: "door", x: 4, y: 10, to: "alcove", label: "Seitengang · Nasskammer" },
+          { type: "fork", x: 15, y: 5, choices: [
+            { to: "store", label: "Waffenvorrat · Moosling", description: "Hinter dem Gitter bewacht ein Moosling den Vorrat." },
+            { to: "spring", label: "Moosquelle · bis zu 6 LP", description: "Aus diesem Gang hörst du fließendes Wasser." },
+          ] },
+        ],
+      },
+      alcove: {
+        name: "Nasskammer",
+        start: { x: 3, y: 2 },
+        tiles: [
+          "##################",
+          "##mm#mmm##mm#mmm##",
+          "#................#",
+          "#....~~.....o....#",
+          "#....~~~~........#",
+          "#...~~~~~........#",
+          "#....~~~~........#",
+          "#m....~~....o....#",
+          "#m..............m#",
+          "##################",
+        ],
+        objects: [
+          { type: "door", x: 2, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
+          { type: "chest", x: 12, y: 5, item: "bomb" },
+        ],
+      },
+      store: {
+        name: "Waffenvorrat",
+        start: { x: 2, y: 5 },
+        tiles: [
+          "##################",
+          "##mm#mmm##mm#mmm##",
+          "#................#",
+          "#....o...........#",
+          "#..........o.....#",
+          "#................#",
+          "#.....o..........#",
+          "#m...............#",
+          "#m..............m#",
+          "##################",
+        ],
+        objects: [
+          { type: "enemy", id: "moosling", x: 8, y: 5, name: "Moosling", health: 13,
+            initiative: 0, power: -1, hue: "moss", gold: 3, guardian: true },
+          { type: "cache", x: 12, y: 5, guard: "moosling", rewards: ["iron", "ember"] },
+          { type: "door", x: 15, y: 5, to: "gate", guarded: true, label: "Zum Osttor" },
+        ],
+      },
+      spring: {
+        name: "Moosquelle",
+        start: { x: 2, y: 5 },
+        tiles: [
+          "##################",
+          "#mmmmmmm##mmmmmm##",
+          "#................#",
+          "#.........~~~~...#",
+          "#...~~~..~~~~~...#",
+          "#...~~~..~~~~....#",
+          "#.....~~~~~~~....#",
+          "#m.....~~~~~.....#",
+          "#m..............m#",
+          "##################",
+        ],
+        objects: [
+          { type: "spring", x: 8, y: 5 },
+          { type: "door", x: 15, y: 5, to: "gate", label: "Zum Osttor" },
+        ],
+      },
+      gate: {
+        name: "Osttor",
+        start: { x: 2, y: 5 },
+        tiles: [
+          "##################",
+          "##mm#mmm##mm#mmm##",
+          "#................#",
+          "#....o.....o.....#",
+          "#................#",
+          "#................#",
+          "#................#",
+          "#m...o.....o.....#",
+          "#m..............m#",
+          "##################",
+        ],
+        objects: [
+          { type: "enemy", x: 11, y: 5, name: "Steinwächter", health: 21,
+            initiative: 2, power: 0, hue: "stone", gold: 6, guardian: true,
+            attacks: ["light", "heavy", "heavy", "wait", "wait", "wait"] },
+          { type: "exit", x: 16, y: 5 },
+        ],
+      },
     },
+  };
+  const lowerLevels = [
     {
       name: "Versunkene Kammern",
       start: { x: 2, y: 2 },
@@ -54,60 +138,6 @@ const Ruin = (() => {
         { type: "chest", x: 2, y: 8 },
         { type: "enemy", x: 13, y: 7, name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, guardian: true, rewards: ["renew"] },
         { type: "exit", x: 16, y: 3 },
-      ],
-    },
-  ];
-  const alternatives = [
-    {
-      name: "Wurzelgänge",
-      start: { x: 2, y: 8 },
-      tiles: [
-        "##################",
-        "##mm#mmm##mm#mmm##",
-        "#m......#.......m#",
-        "#...#...#...o....#",
-        "#.......#........#",
-        "#...##..###......#",
-        "#................#",
-        "#..~~~...........#",
-        "#m....#.........m#",
-        "#.....#..........#",
-        "##mm##m##mmm##mm##",
-        "##################",
-      ],
-      objects: [
-        { type: "inscription", x: 2, y: 7, text: "Inschrift: Der Wächter am Osttor holt oft aus. Hinter den Wurzeln im Norden liegt Werkzeug." },
-        { type: "chest", x: 2, y: 3 },
-        { type: "enemy", id: "moosling", x: 6, y: 4, name: "Moosling", health: 13,
-          initiative: 0, power: -1, hue: "moss", gold: 3 },
-        { type: "cache", x: 7, y: 2, guard: "moosling", rewards: ["iron", "frost"] },
-        { ...levels[0].objects.find(object => object.guardian), x: 14, y: 6 },
-        { type: "exit", x: 16, y: 3 },
-      ],
-    },
-    {
-      name: "Die Zisterne",
-      start: { x: 2, y: 2 },
-      tiles: [
-        "##################",
-        "##mm#mmm##mm#mmm##",
-        "#......##........#",
-        "#..~...##...o....#",
-        "#..~.............#",
-        "#....o...#.......#",
-        "#....#####.......#",
-        "#................#",
-        "#m...~~...#.....m#",
-        "#....~~...#......#",
-        "##mm##m##mmm##mm##",
-        "##################",
-      ],
-      objects: [
-        { type: "chest", x: 2, y: 8, item: "bomb" },
-        { type: "enemy", x: 7, y: 8, name: "Quelltier", health: 14, initiative: 1,
-          power: 0, hue: "moss", gold: 4 },
-        { ...levels[1].objects.find(object => object.guardian), x: 13, y: 5, rewards: ["ember"] },
-        { type: "exit", x: 16, y: 2 },
       ],
     },
   ];
@@ -137,9 +167,10 @@ const Ruin = (() => {
     ],
   };
 
-  function createRun(random = Math.random) {
-    return levels.map((level, index) => random() < 0.5 ? level : alternatives[index]).concat(bossLevel);
+  function createRun() {
+    return [firstFloor, ...lowerLevels, bossLevel];
   }
+
   const stone = ["#394b43", "#3e5045", "#445347", "#435348", "#4a5749"];
 
   const guardians = {
@@ -173,7 +204,7 @@ const Ruin = (() => {
     level.tiles.forEach((row, y) => [...row].forEach((_, x) => {
       const dx = x - hero.x;
       const dy = y - hero.y;
-      if (Math.abs(dx) + Math.abs(dy) > 4) return;
+      if (Math.abs(dx) + Math.abs(dy) > 6) return;
       const length = Math.max(Math.abs(dx), Math.abs(dy));
       for (let step = 1; step < length; step++) {
         const col = hero.x + Math.round(dx * step / length);
@@ -213,9 +244,12 @@ const Ruin = (() => {
     return { ctx, box, sprite, ellipse };
   }
 
-  function paint(canvas, level, hero, known, lit, cleared, unlocked) {
+  function paint(canvas, level, hero, known, lit, cleared, unlocked, view, time) {
     const { ctx, box, sprite } = drawTools(canvas);
     const { tiles } = level;
+    box("#131b18", 0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(-view.x, -view.y);
     tiles.forEach((row, y) => [...row].forEach((tile, x) => {
       const px = x * size;
       const py = y * size;
@@ -240,7 +274,7 @@ const Ruin = (() => {
       } else if (tile === "~") {
         box("#2d4548", px + 2, py + 3, 12, 12);
         box("#33565a", px + 4, py + 4, 9, 9);
-        box("#68928a", px + 5, py + 5, 5, 1);
+        box("#68928a", px + 3 + (variation + time) % 4, py + 5, 5, 1);
         box("#577b75", px + 7, py + 10, 5, 1);
       } else if (tile === "o") {
         box("#26342e", px + 2, py + 11, 13, 5);
@@ -254,15 +288,17 @@ const Ruin = (() => {
       }
     }));
 
-    for (const x of [3, 14]) {
+    for (const x of [3, 8, 14]) {
       const px = x * size + 8;
-      const glow = ctx.createRadialGradient(px, 28, 1, px, 28, 48);
-      glow.addColorStop(0, "#ffb8604a");
+      if (!lit.has(key(x, 1))) continue;
+      const radius = 37 + (x + time) % 4;
+      const glow = ctx.createRadialGradient(px, 28, 1, px, 28, radius);
+      glow.addColorStop(0, "#ffb8605e");
       glow.addColorStop(1, "#ffb86000");
-      box(glow, px - 48, 0, 96, 76);
+      box(glow, px - radius, 0, radius * 2, 70);
       box("#764f37", px - 2, 29, 4, 5);
       box("#ec9855", px - 2, 25, 4, 5);
-      box("#ffd582", px, 24, 2, 4);
+      box("#ffd582", px, 23 + time % 2, 2, 4);
     }
 
     for (const object of level.objects) {
@@ -276,6 +312,16 @@ const Ruin = (() => {
         box(object.type === "cache" ? "#8faca6" : "#a47c51", x + 3, y + 6, 10, 4);
         box("#765135", x + 3, y + 10, 10, 4);
         box("#efbe72", x + 7, y + 9, 2, 4);
+      } else if (object.type === "spring") {
+        box("#1b3039", x + 1, y + 6, 14, 8);
+        box("#70b7ab", x + 3, y + 7, 10, 4);
+        box("#bdf4d4", x + 6, y + 4 + time % 3, 4, 2);
+      } else if (object.type === "door" || object.type === "fork") {
+        box("#1a2821", x + 2, y + 1, 12, 14);
+        box("#e7bb72", x + 2, y + 1, 12, 2);
+        box("#73826b", x + 2, y + 3, 2, 11);
+        box("#73826b", x + 12, y + 3, 2, 11);
+        box("#b19368", x + 4, y + 12, 8, 2);
       } else if (object.type === "inscription") {
         box("#2d3932", x + 4, y + 4, 9, 10);
         box("#a4b09a", x + 4, y + 3, 8, 8);
@@ -298,6 +344,7 @@ const Ruin = (() => {
       const tile = key(x, y);
       if (!lit.has(tile)) box(known.has(tile) ? "#1019159e" : "#141918", x * size, y * size, size, size);
     }));
+    ctx.restore();
   }
 
   function paintBattle(canvas, opponent, defeated, downstairs, pose = {}) {
@@ -322,5 +369,5 @@ const Ruin = (() => {
     if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 242 + (pose.enemy ?? 0), 42, 6);
   }
 
-  return { size, levels, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
+  return { size, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
 })();
