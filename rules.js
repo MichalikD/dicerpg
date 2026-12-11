@@ -4,21 +4,27 @@ const Rules = (() => {
   const baseStats = { life: 22, damage: 0, initiative: 1 };
   const initialFaces = ["blade", "fire", "shield", "heal", "blade", "fire"];
   const dice = { w6: 6, w20: 20 };
-  const effects = { armorTurns: 2, maxArmor: 6, burnTurns: 2, burnDamage: 2, stagger: 3 };
+  const effects = { armorTurns: 2, maxArmor: 6, burnDamage: 2, stagger: 3, focus: 3 };
   const abilities = {
-    blade: { name: "Klingenhieb", symbol: "†", impact: [4, 6, 8], effect: "Schaden",
+    blade: { name: "Klingenhieb", symbol: "⚔", impact: [4, 6, 8], effect: "Schaden",
       trait: "Brechen ab W20 16",
       detail: "Ab W20 16: Brechen schwächt die nächste Gegneraktion um bis zu 3 Schaden." },
-    fire: { name: "Feuerstoß", symbol: "✦", impact: [1, 3, 5], effect: "Schaden",
-      trait: "Brand · 2 Schaden × 2",
-      detail: "Brand verursacht nach jeder der nächsten zwei Gegneraktionen 2 Schaden. Erneutes Feuer verlängert die Dauer." },
-    shield: { name: "Schild", symbol: "◆", impact: [2, 4, 6], effect: "Rüstung",
+    fire: { name: "Feuerstoß", symbol: "🔥", impact: [1, 3, 5], effect: "Schaden",
+      trait: "W20: Brand 0 / 2 / 3 Aktionen",
+      detail: "Ab W20 7 brennt der Gegner zwei Gegneraktionen, ab 16 drei. Brand verursacht nach jeder Gegneraktion 2 Schaden. Eine erneute Entzündung behält die längere Dauer." },
+    frost: { name: "Kältekristall", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
+      trait: "Einfrieren ab W20 16",
+      detail: "Ab W20 16 friert der Gegner ein und setzt seine nächste Aktion aus. Ein bestehender Brand kann weiterwirken." },
+    feint: { name: "Klingenfinte", symbol: "↗", impact: [1, 2, 4], effect: "Schaden",
+      trait: "Nächste Schadensfähigkeit +3 ab 7",
+      detail: "Ab W20 7 bereitest du den nächsten Treffer einer Schadensfähigkeit vor. Er verursacht 3 zusätzlichen Schaden. Heilung und Rüstung lassen die Vorbereitung bestehen." },
+    shield: { name: "Schild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung",
       trait: "Hält 2 Gegneraktionen",
       detail: "Rüstung fängt Schaden ab und hält zwei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Wert aus übriger und neu gewürfelter Rüstung und startet die Dauer neu." },
-    iron: { name: "Eisenschild", symbol: "◆", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3,
+    iron: { name: "Eisenschild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3,
       trait: "Hält 3 Gegneraktionen",
       detail: "Rüstung fängt Schaden ab und hält drei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Rüstungswert und startet seine eigene Dauer." },
-    heal: { name: "Heilung", symbol: "+", impact: [2, 4, 6], effect: "Heilung",
+    heal: { name: "Heilung", symbol: "✚", impact: [2, 4, 6], effect: "Heilung",
       detail: "Stellt sofort LP bis zum Maximum wieder her." },
     ember: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden",
       detail: "Verursacht sofort Schaden. Ein hoher W20-Wurf entfaltet die volle Wirkung." },
@@ -69,6 +75,7 @@ const Rules = (() => {
       armor: 0,
       armorTurns: 0,
       burnTurns: 0,
+      focus: 0,
       intent: stats.initiative > opponent.initiative
         ? { name: "Eröffnungszug", damage: 0 }
         : chooseIntent(opponent, random),
@@ -102,7 +109,8 @@ const Rules = (() => {
   function rolledAmount(fight) {
     const { w20 } = fight.roll;
     const tier = w20 >= 16 ? 2 : w20 >= 7 ? 1 : 0;
-    return impact(abilityFor(fight), fight.stats)[tier];
+    const ability = abilityFor(fight);
+    return impact(ability, fight.stats)[tier] + (ability.effect === "Schaden" ? fight.focus : 0);
   }
 
   function applyAbility(fight) {
@@ -122,11 +130,26 @@ const Rules = (() => {
       default: {
         const damage = Math.min(fight.enemy, amount);
         fight.enemy -= damage;
-        if (id === "fire" && fight.enemy) {
-          fight.burnTurns = effects.burnTurns;
-          return `${damage} Schaden · Brand`;
+        fight.focus = 0;
+        if (fight.enemy && id === "fire" && fight.roll.w20 >= 7) {
+          fight.burnTurns = Math.max(fight.burnTurns, fight.roll.w20 >= 16 ? 3 : 2);
+          return `${damage} Schaden · Brand für ${fight.burnTurns} Gegneraktionen`;
+        }
+        if (fight.enemy && id === "feint" && fight.roll.w20 >= 7) {
+          fight.focus = effects.focus;
+          return `${damage} Schaden · Nächster Treffer +${fight.focus}`;
         }
         return `${damage} Schaden`;
+      }
+    }
+  }
+
+  function advanceArmor(fight) {
+    if (fight.armorTurns > 0) {
+      fight.armorTurns--;
+      if (!fight.armorTurns || !fight.armor) {
+        fight.armorTurns = 0;
+        fight.armor = 0;
       }
     }
   }
@@ -137,13 +160,7 @@ const Rules = (() => {
     const weakened = Math.min(stagger, incoming);
     const absorbed = Math.min(fight.armor, incoming - weakened);
     fight.armor -= absorbed;
-    if (fight.armorTurns > 0) {
-      fight.armorTurns--;
-      if (!fight.armorTurns || !fight.armor) {
-        fight.armorTurns = 0;
-        fight.armor = 0;
-      }
-    }
+    advanceArmor(fight);
     const damage = Math.min(fight.hero, incoming - weakened - absorbed);
     fight.hero -= damage;
     const result = incoming ? `${intent.name} · ${damage} LP verloren`
@@ -156,8 +173,8 @@ const Rules = (() => {
   }
 
   function frame(fight, text, actor, target, impactText, tone) {
-    const { hero, enemy, armor, armorTurns, burnTurns } = fight;
-    return { hero, enemy, armor, armorTurns, burnTurns, text, actor, target, impactText, tone };
+    const { hero, enemy, armor, armorTurns, burnTurns, focus } = fight;
+    return { hero, enemy, armor, armorTurns, burnTurns, focus, text, actor, target, impactText, tone };
   }
 
   function resolve(fight, random = Math.random, itemId = null) {
@@ -168,7 +185,9 @@ const Rules = (() => {
     const round = fight.turn;
     const ability = itemId ? null : abilityFor(fight);
     const stagger = !itemId && fight.faces[w6 - 1] === "blade" && w20 >= 16 ? effects.stagger : 0;
-    const before = { hero: fight.hero, enemy: fight.enemy };
+    const before = frame(fight);
+    const frozen = !itemId && fight.faces[w6 - 1] === "frost" && w20 >= 16 &&
+      fight.intent.name !== "Eröffnungszug";
     let player;
     let actionText;
     const skipped = itemId && fight.roll ? " · Wurf aufgegeben" : "";
@@ -197,7 +216,11 @@ const Rules = (() => {
       attacked ? "enemy" : "hero", impactText, attacked ? "damage" : "support")];
 
     const events = [];
-    if (fight.enemy) {
+    if (fight.enemy && frozen) {
+      advanceArmor(fight);
+      events.push(`${fight.opponent.name} setzt eingefroren aus`);
+      frames.push(frame(fight, "Eingefroren · Gegner setzt aus", null, "enemy", "Frost", "frost"));
+    } else if (fight.enemy) {
       const previousHealth = fight.hero;
       const previousArmor = fight.armor;
       const attackedHero = fight.intent.damage > 0;
@@ -227,7 +250,7 @@ const Rules = (() => {
       fight.roll = null;
       fight.intent = chooseIntent(fight.opponent, random);
     }
-    return { player, enemy: events.join(" · "), face: itemId ? null : w6, round, frames };
+    return { player, enemy: events.join(" · "), face: itemId ? null : w6, round, before, frames };
   }
 
   return { baseStats, initialFaces, dice, abilities, beginFight, validRoll, commitRoll,

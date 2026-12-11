@@ -32,10 +32,10 @@
           </div>
           <div class="battle-scene">
             <canvas id="battle-art" width="288" height="192" aria-label="Kampfszene"></canvas>
-            <div id="battle-cue" class="battle-cue" role="status" hidden></div>
             <div id="battle-value" class="battle-value" aria-hidden="true" hidden></div>
           </div>
-          <div class="map-event" id="map-event" hidden>
+          <div class="map-event" id="map-event" role="status" aria-live="polite">
+            <div id="battle-cue" hidden></div>
             <div id="player-result"></div>
             <div id="enemy-result"></div>
           </div>
@@ -49,18 +49,15 @@
             <button type="button" data-move="right" aria-label="Rechts">→</button>
           </div>
         </div>
-        <section class="chronicle" aria-labelledby="chronicle-title">
-          <h2 id="chronicle-title">Kampfverlauf</h2>
-          <ol id="log"></ol>
-        </section>
       </section>
-      <aside class="panel" aria-label="Spielsteuerung">
+      <section class="panel" aria-label="Spielsteuerung">
         <div id="explore-vitals">
           <div class="vitals" id="vitals">
             <div>
               <label for="hero-hp">Du <span id="hero-text"></span></label>
               <meter id="hero-hp" min="0"></meter>
               <p class="combat-status" id="armor-status" hidden></p>
+              <p class="combat-status" id="focus-status" hidden></p>
             </div>
             <div id="enemy-vitals" hidden>
               <label for="enemy-hp"><strong id="battle-name"></strong> <span id="enemy-text"></span></label>
@@ -69,12 +66,6 @@
             </div>
           </div>
         </div>
-        <dl class="stats" aria-label="Charakterwerte">
-          <div><dt>Ebene</dt><dd id="level-stat"></dd></div>
-          <div><dt>Initiative</dt><dd id="initiative-stat"></dd></div>
-          <div><dt>Grundschaden</dt><dd id="damage-stat"></dd></div>
-          <div><dt>Gold</dt><dd id="gold-stat"></dd></div>
-        </dl>
         <div class="step" id="step">
           <p id="battle-effects" class="roll-bands" hidden></p>
           <p id="opening" class="intent" hidden>Deine Initiative gibt dir einen freien Eröffnungszug.</p>
@@ -102,6 +93,12 @@
             <button type="button" class="primary" id="confirm-reward" hidden></button>
           </section>
         </section>
+        <dl class="stats" aria-label="Charakterwerte">
+          <div><dt>Ebene</dt><dd id="level-stat"></dd></div>
+          <div><dt>Initiative</dt><dd id="initiative-stat"></dd></div>
+          <div><dt>Grundschaden</dt><dd id="damage-stat"></dd></div>
+          <div><dt>Gold</dt><dd id="gold-stat"></dd></div>
+        </dl>
         <label class="mode" for="dice-mode">Würfeln
           <select id="dice-mode">
             <option value="virtual">Beide virtuell</option>
@@ -109,7 +106,7 @@
             <option value="physical">Beide echt</option>
           </select>
         </label>
-      </aside>
+      </section>
     </div>
   </main>
 </body>

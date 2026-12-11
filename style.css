@@ -13,25 +13,19 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 32% 0%, #27302a, transparent 670px); }
-main { width: min(1120px, calc(100% - 48px)); margin: 0 auto; padding: 38px 0; }
+main { width: min(800px, calc(100% - 40px)); margin: 0 auto; padding: 18px 0 34px; }
 h1, h2, p { margin: 0; }
 .masthead { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .brand { color: var(--mint); font-weight: 650; letter-spacing: .16em; text-transform: uppercase; font-size: .73rem; }
-h1 { font: 500 clamp(2.2rem, 6vw, 4rem)/1.07 Georgia, serif; margin-top: 5px; }
+h1 { font: 500 clamp(1.9rem, 4vw, 2.85rem)/1.08 Georgia, serif; margin-top: 4px; }
 h2 { font: 500 1.36rem/1.2 Georgia, serif; }
-.game { display: grid; grid-template-columns: minmax(0, 1.64fr) minmax(300px, 1fr); align-items: start; gap: 16px; }
-.scene, .panel { min-width: 0; }
-.map-frame, .chronicle, .panel { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; overflow: hidden; }
+.game { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; overflow: hidden; }
 .map-frame { position: relative; }
 canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .map-label { position: absolute; top: 11px; left: 11px; padding: 4px 10px; border: 1px solid #6c7768; border-radius: 6px; background: #19201e; font-size: .77rem; }
-.scene-footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 8px 0 13px; color: var(--muted); font-size: .84rem; }
+.scene-footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 14px; color: var(--muted); font-size: .84rem; }
 .directions { display: flex; gap: 4px; }
 .directions button { min-width: 38px; min-height: 38px; padding: 0; }
-.chronicle { padding: 14px 16px; }
-.chronicle h2 { font-size: 1.02rem; }
-#log { margin: 7px 0 0; padding: 0; list-style: none; color: var(--muted); max-height: 7.5rem; overflow: auto; font-size: .86rem; }
-#log li + li { margin-top: 3px; }
 .panel { padding: 16px; }
 .vitals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
 .vitals label { display: flex; gap: 5px; justify-content: space-between; flex-wrap: wrap; font-size: .8rem; }
@@ -61,7 +55,7 @@ button:disabled { opacity: .48; cursor: default; }
 button.primary { color: #221909; background: var(--gold); border-color: var(--gold); font-weight: 700; }
 button.primary:not(:disabled):hover { background: #ffcf87; }
 button.quiet { color: var(--muted); background: transparent; font-size: .85rem; flex-shrink: 0; }
-.faces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; list-style: none; padding: 0; margin: 8px 0 13px; }
+.faces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; list-style: none; padding: 0; padding: 8px 14px; }
 .face, button.face { width: 100%; display: grid; justify-items: start; gap: 3px; padding: 6px 7px; text-align: left; border: 1px solid var(--line); border-radius: 6px; background: #252e28; font-size: .74rem; min-height: 50px; }
 .face.active, button.face[aria-pressed="true"] { border-color: var(--gold); background: #3a3225; color: #ffdb9c; }
 .face-top { display: flex; width: 100%; justify-content: space-between; align-items: center; color: var(--mint); font-variant-numeric: tabular-nums; }
@@ -72,23 +66,15 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .manual label { grid-column: 1 / -1; color: var(--muted); font-size: .81rem; }
 .manual input { min-width: 0; padding: 6px 8px; }
 [hidden] { display: none !important; }
-@media (max-width: 760px) {
-  main { width: min(560px, calc(100% - 24px)); padding: 21px 0; }
-  .game { display: flex; flex-direction: column; gap: 0; }
-  .scene { display: contents; }
-  .map-frame, .scene-footer, .panel, .chronicle { width: 100%; }
-  .chronicle { order: 4; margin-top: 12px; }
-  .scene-footer { order: 1; }
-  .panel { order: 2; }
-}
-.battle-hud { padding: 10px 12px; }
+.battle-hud { padding: 10px 14px; }
 #battle-round { margin-bottom: 5px; font-size: .79rem; color: var(--gold); }
 #battle-vitals .vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .combat-status { margin-top: 4px; color: var(--mint); font-size: .75rem; }
 #burn-status { color: #ffba89; }
 .map-event {
   border-top: 1px solid var(--line);
-  padding: 8px 12px;
+  padding: 10px 14px;
+  min-height: 3.8rem;
   color: var(--gold);
   font-size: .82rem;
 }
@@ -150,9 +136,11 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .veto-options button { font-size: .82rem; padding-inline: 5px; }
 .deck-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .face.last-used { box-shadow: inset 0 0 0 1px var(--mint); }
-.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.battle-scene { position: relative; }
-.battle-cue, .battle-value {
+.stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 12px; }
+.battle-scene { position: relative; width: min(100%, 66vh, 570px); margin-inline: auto; }
+#battle, #map-frame { background: #19201e; }
+#map { max-width: 620px; margin-inline: auto; }
+.battle-value {
   position: absolute;
   pointer-events: none;
   border-radius: 6px;
@@ -160,7 +148,7 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   background: #19201e;
   color: var(--cream);
 }
-.battle-cue { top: 8px; left: 8px; font-size: .86rem; }
+
 .battle-value {
   font-size: clamp(.85rem, 3vw, 1.4rem);
   font-weight: 750;
@@ -175,3 +163,11 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .inventory h2 { font-size: 1rem; margin-bottom: 5px; }
 #inventory-items { display: grid; gap: 5px; font-size: .82rem; }
 .item-action { font-size: .87rem; }
+
+.battle-value[data-tone="frost"] { color: #b6e4ff; }
+#stage:empty, #instruction:empty { display: none; }
+#step:has(#stage:empty) { min-height: 64px; }
+@media (max-width: 560px) {
+  main { width: calc(100% - 20px); }
+  .panel { padding: 11px; }
+}
