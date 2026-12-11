@@ -16,6 +16,9 @@ const Rules = (() => {
     shield: { name: "Schild", symbol: "◆", impact: [2, 4, 6], effect: "Rüstung",
       trait: "Hält 2 Gegneraktionen",
       detail: "Rüstung fängt Schaden ab und hält zwei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Wert aus übriger und neu gewürfelter Rüstung und startet die Dauer neu." },
+    iron: { name: "Eisenschild", symbol: "◆", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3,
+      trait: "Hält 3 Gegneraktionen",
+      detail: "Rüstung fängt Schaden ab und hält drei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Rüstungswert und startet seine eigene Dauer." },
     heal: { name: "Heilung", symbol: "+", impact: [2, 4, 6], effect: "Heilung",
       detail: "Stellt sofort LP bis zum Maximum wieder her." },
     ember: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden",
@@ -23,14 +26,16 @@ const Rules = (() => {
     renew: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung",
       detail: "Stellt sofort LP bis zum Maximum wieder her." },
   };
-  const attacks = [
-    { name: "Hieb", damage: 4 },
-    { name: "Wuchthieb", damage: 7 },
-    { name: "Ausholen", damage: 0 },
-  ];
+  const attacks = {
+    light: { name: "Hieb", damage: 4 },
+    heavy: { name: "Wuchthieb", damage: 7 },
+    wait: { name: "Ausholen", damage: 0 },
+  };
+  const defaultAttacks = Object.keys(attacks);
 
-  function chooseIntent(random) {
-    return attacks[Math.floor(random() * attacks.length)];
+  function chooseIntent(opponent, random) {
+    const choices = opponent.attacks ?? defaultAttacks;
+    return attacks[choices[Math.floor(random() * choices.length)]];
   }
 
   function impact(ability, stats) {
@@ -54,7 +59,7 @@ const Rules = (() => {
       burnTurns: 0,
       intent: stats.initiative > opponent.initiative
         ? { name: "Eröffnungszug", damage: 0 }
-        : chooseIntent(random),
+        : chooseIntent(opponent, random),
     };
   }
 
@@ -100,8 +105,8 @@ const Rules = (() => {
       }
       case "Rüstung":
         fight.armor = Math.min(effects.maxArmor, Math.max(fight.armor, amount));
-        fight.armorTurns = effects.armorTurns;
-        return `${fight.armor} Rüstung für zwei Gegneraktionen`;
+        fight.armorTurns = ability.armorTurns ?? effects.armorTurns;
+        return `${fight.armor} Rüstung für ${fight.armorTurns} Gegneraktionen`;
       default: {
         const damage = Math.min(fight.enemy, amount);
         fight.enemy -= damage;
@@ -161,7 +166,7 @@ const Rules = (() => {
       fight.turn++;
       fight.phase = "ability";
       fight.roll = null;
-      fight.intent = chooseIntent(random);
+      fight.intent = chooseIntent(fight.opponent, random);
     }
     return { player, enemy: events.join(" · ") };
   }
