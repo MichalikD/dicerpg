@@ -29,7 +29,7 @@ let cleared = new Set();
 let notice = "";
 let journey = "explore";
 let fight = null;
-let awaitingPower = false;
+let rerollTarget = null;
 let rewardFace = null;
 let feedback = null;
 
@@ -42,27 +42,15 @@ function narrate(message) {
 
 const virtualRoll = sides => 1 + Math.floor(Math.random() * sides);
 
-function revealFace(roll) {
-  if (Rules.reveal(fight, roll)) {
-    const ability = Rules.abilities[fight.faces[roll - 1]];
-    narrate(`W6: ${roll} · ${ability.name}`);
-  }
-}
-
-function autoRoll() {
-  if (fight?.phase === "ability" && diceMode.value !== "physical") revealFace(virtualRoll(6));
-}
-
 function renderAfterAction() {
-  autoRoll();
   render();
-  (get("roll-value") || get("stage")).focus({ preventScroll: true });
+  (actions.querySelector("input") || get("stage")).focus({ preventScroll: true });
 }
 
 function startFight(opponent) {
   fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent });
   feedback = null;
-  awaitingPower = false;
+  rerollTarget = null;
   rewardFace = null;
   narrate(`${opponent.name} stellt sich dir entgegen.`);
   renderAfterAction();
@@ -86,7 +74,7 @@ function reset() {
   deck = [...Rules.initialFaces];
   fight = null;
   feedback = null;
-  awaitingPower = false;
+  rerollTarget = null;
   rewardFace = null;
   log.replaceChildren();
   enterLevel();
@@ -152,30 +140,75 @@ function button(label, handler, primary = false) {
   return element;
 }
 
-function rollControl(sides, handler) {
+const rollTargets = {
+  w6: ["w6"],
+  w20: ["w20"],
+  both: ["w6", "w20"],
+};
+
+function realDice(target) {
+  return rollTargets[target].filter(key => diceMode.value === "physical" ||
+    (diceMode.value === "mixed" && key === "w20"));
+}
+
+function rollControl(target, label, handler) {
+  const keys = rollTargets[target];
+  const manual = realDice(target);
+  const inputs = {};
+  const collect = () => Object.fromEntries(keys.map(key =>
+    [key, inputs[key] ? inputs[key].valueAsNumber : virtualRoll(Rules.dice[key])]));
+  if (!manual.length) {
+    actions.append(button(label, () => handler(collect()), true));
+    return;
+  }
+
   const form = document.createElement("form");
   form.className = "manual";
-  const label = document.createElement("label");
-  label.htmlFor = "roll-value";
-  label.textContent = `Augenzahl deines W${sides} (1–${sides})`;
-  const input = document.createElement("input");
-  input.id = "roll-value";
-  input.type = "number";
-  input.inputMode = "numeric";
-  input.min = 1;
-  input.max = sides;
-  input.step = 1;
-  input.required = true;
+  const fields = document.createElement("div");
+  fields.className = "roll-fields";
+  for (const key of manual) {
+    const sides = Rules.dice[key];
+    const field = document.createElement("label");
+    field.textContent = `W${sides} · 1–${sides}`;
+    const input = document.createElement("input");
+    input.id = `roll-${key}`;
+    input.type = "number";
+    input.inputMode = "numeric";
+    input.min = 1;
+    input.max = sides;
+    input.step = 1;
+    input.required = true;
+    inputs[key] = input;
+    field.append(input);
+    fields.append(field);
+  }
   const submit = document.createElement("button");
-  submit.textContent = "Übernehmen";
+  submit.textContent = "Wurf übernehmen";
   submit.className = "primary";
   submit.type = "submit";
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (Rules.validRoll(input.valueAsNumber, sides)) handler(input.valueAsNumber);
+    if (manual.every(key => Rules.validRoll(inputs[key].valueAsNumber, Rules.dice[key]))) handler(collect());
   });
-  form.append(label, input, submit);
+  form.append(fields, submit);
   actions.append(form);
+}
+
+function commitRound(values) {
+  if (!Rules.commitRoll(fight, values)) return;
+  if (fight.veto) {
+    narrate(`W6 ${values.w6} · W20 ${values.w20}`);
+    renderAfterAction();
+  } else {
+    resolve();
+  }
+}
+
+function commitVeto(target, values) {
+  if (!Rules.reroll(fight, target, values)) return;
+  const rolls = rollTargets[target].map(key => `W${Rules.dice[key]}: ${values[key]}`);
+  narrate(`Veto · ${rolls.join(", ")} neu geworfen.`);
+  resolve();
 }
 
 function showStep(title, description) {
@@ -183,11 +216,11 @@ function showStep(title, description) {
   get("instruction").textContent = description;
 }
 
-function resolve(action, roll) {
-  const result = Rules.resolve(fight, action, roll);
+function resolve() {
+  const result = Rules.resolve(fight);
   if (!result) return;
   feedback = result;
-  awaitingPower = false;
+  rerollTarget = null;
   narrate(result.player);
   narrate(result.enemy);
   renderAfterAction();
@@ -212,7 +245,7 @@ function renderFaces() {
       faces.children[index].firstElementChild.focus();
     }) : document.createElement("div");
     face.classList.add("face");
-    face.classList.toggle("active", !canReplace && fight?.face === number);
+    face.classList.toggle("active", !canReplace && fight?.roll?.w6 === number);
     if (canReplace) face.setAttribute("aria-pressed", String(rewardFace === number));
     const top = document.createElement("span");
     top.className = "face-top";
@@ -226,6 +259,13 @@ function renderFaces() {
     values.className = "face-values";
     values.textContent = `${Rules.impact(ability, stats).join(" / ")} ${ability.effect}`;
     face.append(top, ability.name, values);
+    if (ability.trait) {
+      const trait = document.createElement("span");
+      trait.className = "face-values";
+      trait.textContent = ability.trait;
+      face.append(trait);
+      face.title = ability.detail;
+    }
     item.append(face);
     faces.append(item);
   });
@@ -279,6 +319,13 @@ function render() {
   get("controls-help").parentElement.hidden = phase !== "explore";
   const opening = get("opening");
   opening.hidden = !inCombat || fight.intent.name !== "Eröffnungszug";
+  diceMode.disabled = phase === "action";
+  const battleEffects = get("battle-effects");
+  const effects = inCombat ? [`Veto: ${fight.veto}/1`] : [];
+  if (inCombat && fight.armor) effects.push(`Rüstung: ${fight.armor} · ${fight.armorTurns} Gegneraktionen`);
+  if (inCombat && fight.burnTurns) effects.push(`Brand: ${fight.burnTurns} Gegneraktionen`);
+  battleEffects.textContent = effects.join("  ·  ");
+  battleEffects.hidden = !inCombat;
   actions.replaceChildren();
   renderFaces();
 
@@ -287,34 +334,43 @@ function render() {
       showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
       break;
     case "ability":
-      showStep("W6", "Würfle deine Fähigkeit für diese Runde.");
-      rollControl(6, roll => {
-        revealFace(roll);
-        renderAfterAction();
-      });
+      showStep("W6 und W20", diceMode.value === "physical" ? "Wirf beide Würfel und trage beide Zahlen ein."
+        : diceMode.value === "mixed" ? "Trage deinen W20 ein. Der virtuelle W6 fällt beim Übernehmen."
+        : "Der W6 wählt die Fähigkeit. Der W20 bestimmt ihre Wirkung.");
+      rollControl("both", "W6 und W20 gemeinsam würfeln", commitRound);
       break;
     case "action": {
-      const ability = Rules.abilities[fight.faces[fight.face - 1]];
-      const { name, damage, block } = Rules.cautious;
-      const [low, , high] = Rules.impact(ability, stats);
-      showStep(`W6: ${fight.face} · ${ability.name}`, `W20: ${low}–${high} ${ability.effect}.`);
-      if (awaitingPower) {
-        rollControl(20, roll => resolve("cast", roll));
-        actions.append(button("Zurück", () => {
-          awaitingPower = false;
+      const ability = Rules.abilityFor(fight);
+      const { w6, w20 } = fight.roll;
+      const summary = `${Rules.rolledAmount(fight)} ${ability.effect}.`;
+      showStep(`W6 ${w6} · W20 ${w20} · ${ability.name}`, [summary, ability.detail].filter(Boolean).join(" "));
+      if (rerollTarget) {
+        const target = rerollTarget;
+        rollControl(target, "Neu würfeln und auslösen", values => commitVeto(target, values));
+        actions.append(button("Zurück zum Wurf", () => {
+          rerollTarget = null;
           renderAfterAction();
         }));
       } else {
-        actions.append(
-          button("Einsetzen · W20", () => {
-            if (diceMode.value === "virtual") resolve("cast", virtualRoll(20));
-            else {
-              awaitingPower = true;
+        actions.append(button("Auslösen", resolve, true));
+        if (fight.veto) {
+          const options = document.createElement("div");
+          options.className = "veto-options";
+          options.setAttribute("role", "group");
+          options.setAttribute("aria-label", "Veto: Würfel neu werfen");
+          for (const [target, label] of [["w6", "W6 neu"], ["w20", "W20 neu"], ["both", "Beide neu"]]) {
+            options.append(button(label, () => {
+              if (!realDice(target).length) {
+                commitVeto(target, Object.fromEntries(rollTargets[target].map(key => [key, virtualRoll(Rules.dice[key])])));
+                return;
+              }
+              rerollTarget = target;
               renderAfterAction();
-            }
-          }, true),
-          button(`${name} · ${damage + stats.damage} Schaden, ${block} Block`, () => resolve("fallback")),
-        );
+              actions.querySelector("input, .primary")?.focus({ preventScroll: true });
+            }));
+          }
+          actions.append(options);
+        }
       }
       break;
     }
@@ -350,8 +406,6 @@ function render() {
 
 get("restart").addEventListener("click", reset);
 diceMode.addEventListener("change", () => {
-  awaitingPower = false;
-  autoRoll();
   render();
 });
 arena.addEventListener("click", event => {

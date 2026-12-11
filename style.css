@@ -131,3 +131,13 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 }
 .stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 .roll-bands { margin: 4px 0 0; }
+#battle-effects { margin: 0 0 8px; }
+.manual { grid-template-columns: minmax(0, 1fr); }
+.roll-fields, .veto-options {
+  display: grid;
+  gap: 7px;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+.roll-fields label { grid-column: auto; display: grid; gap: 3px; min-width: 0; }
+.veto-options button { font-size: .82rem; padding-inline: 5px; }
