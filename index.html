@@ -19,19 +19,18 @@
       </div>
       <button id="restart" class="quiet" type="button" hidden>Neu starten</button>
     </header>
-    <div class="game">
+    <div class="game" id="game">
       <section class="scene" aria-label="Ruine">
         <div class="map-frame" id="map-frame">
           <canvas id="map" width="288" height="192" aria-label="Karte der Moosruine"></canvas>
           <div class="map-label" id="encounter">Erkundung</div>
         </div>
         <div class="map-frame" id="battle" hidden>
-          <div class="battle-hud">
-            <p id="battle-round"></p>
-            <div id="battle-vitals"></div>
-          </div>
           <div class="battle-scene">
-            <canvas id="battle-art" width="288" height="192" aria-label="Kampfszene"></canvas>
+            <canvas id="battle-art" width="384" height="192" aria-label="Kampfszene"></canvas>
+            <p id="battle-round" class="map-label"></p>
+            <div id="battle-vitals"></div>
+            <div id="battle-roll" class="battle-value" aria-hidden="true" hidden></div>
             <div id="battle-value" class="battle-value" aria-hidden="true" hidden></div>
           </div>
           <div class="map-event" id="map-event" role="status" aria-live="polite">
@@ -48,6 +47,15 @@
             <button type="button" data-move="down" aria-label="Unten">↓</button>
             <button type="button" data-move="right" aria-label="Rechts">→</button>
           </div>
+        </div>
+        <div class="step" id="step">
+          <div class="step-copy">
+            <p id="battle-effects" class="roll-bands" hidden></p>
+            <p id="opening" class="intent" hidden>Deine Initiative gibt dir einen freien Eröffnungszug.</p>
+            <h2 id="stage" tabindex="-1"></h2>
+            <p id="instruction"></p>
+          </div>
+          <div id="actions" class="actions"></div>
         </div>
       </section>
       <section class="panel" aria-label="Spielsteuerung">
@@ -66,18 +74,15 @@
             </div>
           </div>
         </div>
-        <div class="step" id="step">
-          <p id="battle-effects" class="roll-bands" hidden></p>
-          <p id="opening" class="intent" hidden>Deine Initiative gibt dir einen freien Eröffnungszug.</p>
-          <h2 id="stage" tabindex="-1"></h2>
-          <p id="instruction"></p>
-          <div id="actions" class="actions"></div>
-        </div>
         <section id="inventory" class="inventory" aria-labelledby="inventory-title" hidden>
           <h2 id="inventory-title">Tasche</h2>
           <div id="inventory-items"></div>
         </section>
         <section class="die-area" id="die-area" aria-labelledby="die-title">
+          <div id="dice-display" class="dice-display" aria-label="Dein letzter Wurf" hidden>
+            <div class="die-readout" id="die-w6"><span>W6</span><strong id="last-w6">–</strong></div>
+            <div class="die-readout" id="die-w20"><span>W20</span><strong id="last-w20">–</strong></div>
+          </div>
           <div class="deck-heading">
             <h2 id="die-title">Dein W6</h2>
             <button type="button" class="quiet" id="edit-deck" hidden>W6 umbauen</button>
@@ -85,6 +90,7 @@
           <p class="roll-bands">W20-Werte für 1–6 / 7–15 / 16–20</p>
           <ol id="faces" class="faces"></ol>
           <section id="ability-inspector" aria-labelledby="inspected-name" hidden>
+            <button type="button" class="quiet inspector-close" id="close-inspector" aria-label="Fähigkeitsdetails schließen">×</button>
             <div aria-live="polite">
               <h3 id="inspected-name"></h3>
               <p id="inspected-detail"></p>

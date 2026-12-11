@@ -27,7 +27,7 @@ const classes = [
 const shop = { copy: 4, abilities: ["blade", "fire", "shield", "heal"], finds: ["frost", "feint"] };
 
 function shopAbilities() {
-  return [...shop.abilities, shop.finds[floorIndex]];
+  return shopRoll ? [...shop.abilities, ...rolledOffers(shop.finds, shopRoll)] : [];
 }
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const abilityCap = 6;
@@ -49,7 +49,11 @@ let cleared = new Set();
 let notice = "";
 let journey = "class";
 let fight = null;
-let cache = null;
+let chest = null;
+let chestRolls = new Map();
+let shopRoll = null;
+let lastRoll = null;
+let rollReveal = null;
 let rerollTarget = null;
 let rewardAbility = null;
 let inspectedAbility = null;
@@ -67,6 +71,7 @@ function renderAfterAction() {
 function startFight(opponent) {
   fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent });
   feedback = null;
+  lastRoll = null;
   rerollTarget = null;
   clearRewardSelection();
 
@@ -78,7 +83,9 @@ function enterLevel() {
   hero = { ...level.start };
   known = new Set();
   cleared = new Set();
-  cache = null;
+  chest = null;
+  chestRolls = new Map();
+  shopRoll = null;
   notice = "";
   journey = "explore";
 
@@ -99,11 +106,15 @@ function reset() {
   boughtItems = new Set();
   inventory = {};
   playback = null;
+  rollReveal = null;
+  lastRoll = null;
   deck = [...Rules.initialFaces];
   collection = {};
   selectedSlot = null;
   fight = null;
-  cache = null;
+  chest = null;
+  chestRolls = new Map();
+  shopRoll = null;
   feedback = null;
   rerollTarget = null;
   journey = "class";
@@ -147,18 +158,25 @@ function purchase(id) {
 }
 
 function usableCombatItems() {
-  if (playback || !["ability", "action"].includes(fight?.phase)) return [];
+  if (playback || rollReveal || !["ability", "action"].includes(fight?.phase)) return [];
   return Object.keys(inventory).filter(id => inventory[id] &&
     Rules.canUseItem(id, fight.hero, stats.life, true));
 }
 
 function renderItemActions() {
-  for (const id of usableCombatItems()) {
+  const available = usableCombatItems();
+  if (!available.length) return;
+  const bag = document.createElement("details");
+  bag.className = "combat-bag";
+  const title = document.createElement("summary");
+  title.textContent = "Tasche · kostet eine Aktion";
+  const items = document.createElement("div");
+  for (const id of available) {
     const item = Rules.items[id];
-    const use = button(`${item.name} einsetzen (${inventory[id]}) · ${item.summary}`, () => resolve(id));
-    use.className = "item-action";
-    actions.append(use);
+    items.append(button(`${item.name} einsetzen (${inventory[id]}) · ${item.summary}`, () => resolve(id)));
   }
+  bag.append(title, items);
+  actions.append(bag);
 }
 
 function drinkPotion() {
@@ -237,24 +255,13 @@ function moveTo(next) {
   const object = level.objects.find(item => item.x === next.x && item.y === next.y && !cleared.has(item));
   notice = "";
   hero = next;
-  if (object?.type === "chest") {
-    const id = object.item ?? "potion";
-    inventory[id] = (inventory[id] ?? 0) + 1;
-    cleared.add(object);
-    notice = `Du findest ${Rules.items[id].name}. Der Fund liegt jetzt in deiner Tasche.`;
-
-  }
-  if (object?.type === "inscription") {
-    notice = object.text;
-
-  }
-  if (object?.type === "cache") {
-    const guardDown = level.objects.some(item => item.id === object.guard && cleared.has(item));
+  if (object?.type === "inscription") notice = object.text;
+  if (object?.type === "chest" || object?.type === "cache") {
+    const guardDown = !object.guard || level.objects.some(item => item.id === object.guard && cleared.has(item));
     if (guardDown) {
-      cache = object;
-      journey = "reward";
+      chest = object;
+      journey = chestRolls.has(object) ? "reward" : "chest";
       clearRewardSelection();
-
       renderAfterAction();
       return;
     }
@@ -344,22 +351,69 @@ function rollControl(target, label, handler) {
   actions.append(form);
 }
 
-function commitRound(values) {
-  if (!Rules.commitRoll(fight, values)) return;
-  if (fight.veto || usableCombatItems().length) {
-
-    renderAfterAction();
-  } else {
-    resolve();
+async function revealRoll(target, next) {
+  const reveal = { ...fight.roll };
+  lastRoll = reveal;
+  rollReveal = reveal;
+  render();
+  const duration = reducedMotion.matches ? 240 : 360;
+  if (!reducedMotion.matches) {
+    for (const key of rollTargets[target]) {
+      get(`die-${key}`).animate([
+        { transform: "translateY(3px) scale(.93)", opacity: .65 },
+        { transform: "translateY(-3px) scale(1.05)", opacity: 1 },
+        { transform: "none", opacity: 1 },
+      ], { duration, easing: "ease-out" });
+    }
   }
+  await new Promise(done => setTimeout(done, duration));
+  if (rollReveal !== reveal) return;
+  rollReveal = null;
+  next();
+}
+
+function commitRound(values) {
+  if (!fight || rollReveal || !Rules.commitRoll(fight, values)) return;
+  revealRoll("both", () => {
+    if (fight.veto || usableCombatItems().length) renderAfterAction();
+    else resolve();
+  });
 }
 
 function commitVeto(target, values) {
-  if (!Rules.reroll(fight, target, values)) return;
-
+  if (!fight || rollReveal || !Rules.reroll(fight, target, values)) return;
   rerollTarget = null;
-  if (usableCombatItems().length) renderAfterAction();
-  else resolve();
+  revealRoll(target, () => {
+    if (usableCombatItems().length) renderAfterAction();
+    else resolve();
+  });
+}
+
+function rolledOffers(options, w20) {
+  return Rules.rollTier(w20) === 2 ? options : [options[(w20 - 1) % options.length]];
+}
+
+function openChest({ w20 }) {
+  if (journey !== "chest" || !chest || chestRolls.has(chest)) return;
+  chestRolls.set(chest, w20);
+  if (chest.type === "chest") {
+    const id = chest.item ?? "potion";
+    inventory[id] = (inventory[id] ?? 0) + 1;
+    cleared.add(chest);
+    notice = `${Rules.items[id].name} eingepackt.`;
+  }
+  journey = "reward";
+  renderAfterAction();
+}
+
+function stockShop({ w20 }) {
+  if (journey !== "shop" || shopRoll) return;
+  shopRoll = w20;
+  renderAfterAction();
+}
+
+function rollText(roll) {
+  return [roll.w6 && `W6 ${roll.w6}`, `W20 ${roll.w20}`].filter(Boolean).join(" · ");
 }
 
 function showStep(title, description) {
@@ -368,7 +422,7 @@ function showStep(title, description) {
 }
 
 async function resolve(itemId = null) {
-  if (playback || (itemId && !usableCombatItems().includes(itemId))) return;
+  if (playback || rollReveal || (itemId && !usableCombatItems().includes(itemId))) return;
   const result = Rules.resolve(fight, Math.random, itemId);
   if (!result) return;
   if (itemId) inventory[itemId]--;
@@ -394,8 +448,9 @@ async function resolve(itemId = null) {
 
 function animateAction(sequence, frame) {
   const reduced = reducedMotion.matches;
-  const duration = reduced ? 570 : frame.actor ? 1040 : 810;
-  const impactAt = frame.actor ? 0.39 : 0.32;
+  const duration = reduced ? (frame.roll ? 720 : 570) : (frame.actor || frame.roll) ? 1060 : 810;
+  const motionAt = frame.roll ? 0.26 : 0;
+  const impactAt = frame.roll ? 0.52 : frame.actor ? 0.39 : 0.32;
   return new Promise(done => {
     let start;
     function draw(timestamp) {
@@ -418,7 +473,8 @@ function animateAction(sequence, frame) {
         }
       }
       if (!reduced && frame.actor) {
-        const swing = progress < impactAt ? progress / impactAt : (1 - progress) / (1 - impactAt);
+        const swing = progress < impactAt ? Math.max(0, progress - motionAt) / (impactAt - motionAt)
+          : (1 - progress) / (1 - impactAt);
         const impulse = Math.round(swing * 17);
         const pose = frame.actor === "hero" ? { hero: impulse, enemy: sequence.impact ? Math.ceil(impulse / 3) : 0 }
           : { enemy: -impulse, hero: sequence.impact ? -Math.ceil(impulse / 3) : 0 };
@@ -438,7 +494,12 @@ function setHealth(id, amount, max) {
 }
 
 function offeredAbilities() {
-  if (cache) return cache.rewards;
+  if (chest) {
+    const w20 = chestRolls.get(chest);
+    if (!w20) return [];
+    if (chest.type === "cache") return rolledOffers(chest.rewards, w20);
+    return Rules.rollTier(w20) === 2 ? ["feint", "heal"] : [];
+  }
   return fight?.phase === "reward" ? fight.opponent.rewards ?? [] : [];
 }
 
@@ -456,6 +517,7 @@ function renderFaces() {
     const number = index + 1;
     const editing = journey === "deck";
     const face = button("", () => {
+      rewardAbility = null;
       inspectedAbility = id;
       inspectedFace = number;
       if (editing) selectedSlot = index;
@@ -463,8 +525,7 @@ function renderFaces() {
       faces.children[index].firstElementChild.focus();
     });
     face.classList.add("face");
-    face.classList.toggle("active", fight?.roll?.w6 === number);
-    face.classList.toggle("last-used", Boolean(fight && !fight.roll && feedback?.face === number));
+    face.classList.toggle("active", lastRoll?.w6 === number && Boolean(fight));
     face.setAttribute("aria-pressed", String(editing ? selectedSlot === index : inspectedFace === number));
     face.setAttribute("aria-controls", "ability-inspector");
     const top = document.createElement("span");
@@ -532,21 +593,32 @@ function renderAbilityInspector() {
 }
 
 function finishReward(take = true) {
-  if (!cache) {
+  if (!chest) {
     leaveBattle();
     return;
   }
-  if (take) cleared.add(cache);
-  notice = take ? "Der Fund ist in deiner Sammlung. Du kannst jetzt deinen W6 umbauen." : "Der Waffenvorrat bleibt im Nordgang.";
-  cache = null;
+  if (take) {
+    cleared.add(chest);
+    notice = "Der Fund ist in deiner Sammlung. Du kannst jetzt deinen W6 umbauen.";
+  } else if (chest.type === "cache") {
+    notice = "Der Waffenvorrat bleibt mit demselben Wurfergebnis zurück.";
+  }
+  chest = null;
   journey = "explore";
   clearRewardSelection();
   renderAfterAction();
 }
 
 function render() {
-  const phase = playback ? "resolving" : fight?.phase ?? journey;
-  const inCombat = ["ability", "action", "resolving"].includes(phase);
+  const phase = playback ? "resolving" : rollReveal ? "revealing" : fight?.phase ?? journey;
+  const inCombat = ["ability", "action", "revealing", "resolving"].includes(phase);
+  const game = get("game");
+  game.toggleAttribute("data-combat", Boolean(fight));
+  game.toggleAttribute("data-manual", diceMode.value !== "virtual");
+  get("dice-display").hidden = !fight;
+  for (const key of ["w6", "w20"]) {
+    get(`last-${key}`).textContent = lastRoll?.[key] ?? "–";
+  }
   const frame = playback?.frame;
   const displayed = playback?.shown ?? fight;
   const battle = get("battle");
@@ -567,8 +639,13 @@ function render() {
   }
   const cue = get("battle-cue");
   const value = get("battle-value");
+  const rollBadge = get("battle-roll");
+  rollBadge.hidden = !frame?.roll || playback?.impact;
+  rollBadge.textContent = frame?.roll ? rollText(frame.roll) : "";
+  rollBadge.dataset.target = frame?.actor === "enemy" ? "enemy" : "hero";
   cue.hidden = !frame;
-  cue.textContent = frame ? [frame.text, playback.impact ? frame.impactText : ""].filter(Boolean).join(" · ") : "";
+  cue.textContent = frame ? [frame.text, frame.roll ? rollText(frame.roll) : "",
+    playback.impact ? frame.impactText : ""].filter(Boolean).join(" · ") : "";
   value.hidden = !playback?.impact || !frame?.impactText;
   value.textContent = frame?.impactText ?? "";
   value.dataset.target = frame?.target ?? "";
@@ -593,7 +670,7 @@ function render() {
   get("controls-help").parentElement.hidden = phase !== "explore";
   const opening = get("opening");
   opening.hidden = !inCombat || Boolean(playback) || fight.intent.name !== "Eröffnungszug";
-  diceMode.disabled = phase === "action" || phase === "resolving";
+  diceMode.disabled = phase === "action" || phase === "resolving" || phase === "revealing";
   const battleEffects = get("battle-effects");
   battleEffects.textContent = inCombat ? `Veto: ${fight.veto}/1` : "";
   const armor = get("armor-status");
@@ -621,6 +698,9 @@ function render() {
     case "explore":
       showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
       break;
+    case "revealing":
+      showStep(Rules.abilityFor(fight).name, rollText(rollReveal));
+      break;
     case "resolving":
       showStep("", "");
       break;
@@ -635,10 +715,10 @@ function render() {
       const ability = Rules.abilityFor(fight);
       const { w6, w20 } = fight.roll;
       const summary = `${Rules.rolledAmount(fight)} ${ability.effect}.`;
-      showStep(`W6 ${w6} · W20 ${w20} · ${ability.name}`, [summary, ability.detail].filter(Boolean).join(" "));
+      showStep(`W6 ${w6} · W20 ${w20} · ${ability.name}`, [summary, ability.trait].filter(Boolean).join(" "));
       if (rerollTarget) {
         const target = rerollTarget;
-        rollControl(target, "Neu würfeln und auslösen", values => commitVeto(target, values));
+        rollControl(target, "Neu würfeln", values => commitVeto(target, values));
         actions.append(button("Zurück zum Wurf", () => {
           rerollTarget = null;
           renderAfterAction();
@@ -667,11 +747,19 @@ function render() {
       }
       break;
     }
+    case "chest":
+      showStep(chest.type === "cache" ? "Waffenvorrat" : "Truhe", "Wirf einen W20 für den Fund.");
+      rollControl("w20", "W20 für Beute würfeln", openChest);
+      break;
     case "reward": {
       const offers = offeredAbilities();
-      const title = cache ? "Waffenvorrat" : `${fight.opponent.name} besiegt · +${fight.opponent.gold} Gold`;
-      const description = offers.length ? "Wähle eine Fähigkeit für deine Sammlung."
-        : fight.opponent.boss ? "Das letzte Siegel ist gebrochen." : "Der Weg liegt vor dir.";
+      const title = chest
+        ? `${chest.type === "cache" ? "Waffenvorrat" : "Truhe"} · W20 ${chestRolls.get(chest)}`
+        : `${fight.opponent.name} besiegt · +${fight.opponent.gold} Gold`;
+      const rewardHint = offers.length ? "Wähle eine Fähigkeit für deine Sammlung." : "";
+      const description = chest
+        ? [chest.type === "chest" ? notice : "", rewardHint].filter(Boolean).join(" ")
+        : rewardHint || (fight.opponent.boss ? "Das letzte Siegel ist gebrochen." : "Der Weg liegt vor dir.");
       showStep(title, description);
       for (const id of offers) {
         const control = button(`${Rules.abilities[id].name} ansehen`, () => {
@@ -686,11 +774,17 @@ function render() {
         control.setAttribute("aria-controls", "ability-inspector");
         actions.append(control);
       }
-      actions.append(button(cache ? "Später ansehen" : "Weiter erkunden", () => finishReward(false), !offers.length));
+      actions.append(button(chest?.type === "cache" ? "Später ansehen" : "Weiter erkunden", () => finishReward(false), !offers.length));
       break;
     }
     case "shop": {
-      showStep("Händler", notice || "Kaufe Items für unterwegs oder weitere Kopien für deinen W6.");
+      showStep("Händler", shopRoll
+        ? [`Sonderangebot · W20 ${shopRoll}`, notice].filter(Boolean).join(" · ")
+        : "Wirf beim Händler einen W20 für das Sonderangebot.");
+      if (!shopRoll) {
+        rollControl("w20", "W20 für Sonderangebot würfeln", stockShop);
+        break;
+      }
       for (const [id, item] of Object.entries(Rules.items)) {
         const buyItem = button(`${item.name} einpacken · ${item.summary} · ${item.price} Gold`, () => purchase(id));
         if (boughtItems.has(id)) buyItem.textContent = `${item.name} verkauft`;
@@ -707,6 +801,7 @@ function render() {
           get("inspected-name").scrollIntoView({ block: "nearest" });
           get("confirm-reward").focus({ preventScroll: true });
         });
+        offer.id = `shop-${id}`;
         actions.append(offer);
       }
       actions.append(button("Weiter zum Abstieg", () => {
@@ -716,7 +811,7 @@ function render() {
       break;
     }
     case "deck":
-      showStep("W6 umbauen", selectedSlot === null ? "Wähle unten eine Seite deines W6."
+      showStep("W6 umbauen", selectedSlot === null ? "Wähle eine Seite deines W6."
         : `Seite ${selectedSlot + 1} · Wähle eine freie Kopie aus deiner Sammlung.`);
       for (const [id, count] of Object.entries(collection)) {
         const inUse = equipped(id);
@@ -742,6 +837,14 @@ function render() {
 }
 
 get("restart").addEventListener("click", reset);
+get("close-inspector").addEventListener("click", () => {
+  const inspectedIndex = inspectedFace;
+  const previousOffer = rewardAbility;
+  clearRewardSelection();
+  render();
+  const face = faces.children[inspectedIndex - 1]?.firstElementChild;
+  (face ?? get(`reward-${previousOffer}`) ?? get(`shop-${previousOffer}`) ?? get("stage")).focus({ preventScroll: true });
+});
 get("edit-deck").addEventListener("click", openDeck);
 get("confirm-reward").addEventListener("click", () => {
   if (journey === "shop" && inspectedAbility === rewardAbility) purchase(rewardAbility);

@@ -308,18 +308,18 @@ const Ruin = (() => {
     background.addColorStop(0, mood[0]);
     background.addColorStop(1, mood[1]);
     box(background, 0, 0, width, height);
-    for (let column = 0; column < 8; column++) {
-      const x = column * 42 - 12;
+    for (let column = 0; column < 10; column++) {
+      const x = column * 43 - 12;
       box(mood[0], x, 12 + column % 2 * 8, 15, 105);
       box(mood[1], x + 12, 15 + column % 2 * 8, 3, 94);
     }
-    box(mood[2], 0, 103, width, 89);
-    ellipse("#18221d", 76, 148, 57, 14);
-    ellipse("#18221d", 217, 115, 48, 12);
-    ellipse(mood[1], 76, 143, 57, 13);
-    ellipse(mood[1], 217, 111, 48, 12);
-    sprite(heroPixels, heroColors, 43 + (pose.hero ?? 0), 82, 6);
-    if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 181 + (pose.enemy ?? 0), 50, 5);
+    box(mood[2], 0, 103, width, height - 103);
+    ellipse("#18221d", 100, 148, 67, 14);
+    ellipse("#18221d", 284, 115, 58, 12);
+    ellipse(mood[1], 100, 143, 67, 13);
+    ellipse(mood[1], 284, 111, 58, 12);
+    sprite(heroPixels, heroColors, 63 + (pose.hero ?? 0), 67, 7);
+    if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 242 + (pose.enemy ?? 0), 42, 6);
   }
 
   return { size, levels, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
