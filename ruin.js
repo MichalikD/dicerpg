@@ -2,40 +2,123 @@
 
 const Ruin = (() => {
   const size = 16;
-  const tiles = [
-    "##################",
-    "##mm#mmm##mm#mmm##",
-    "#m.....m...m....m#",
-    "#...o.........o..#",
-    "#................#",
-    "#m......o.......m#",
-    "#................#",
-    "#.....~..........#",
-    "#m.~~~.~........m#",
-    "#..~~.......o....#",
-    "##mm##m##mmm##mm##",
-    "##################",
+  const levels = [
+    {
+      name: "Mooshallen",
+      start: { x: 2, y: 8 },
+      tiles: [
+        "##################",
+        "##mm#mmm##mm#mmm##",
+        "#m...............#",
+        "#...o...#.....o..#",
+        "#.......#........#",
+        "#m..##..#.......m#",
+        "#.......###......#",
+        "#.....~..........#",
+        "#m.~~~.~........m#",
+        "#..~~.......o....#",
+        "##mm##m##mmm##mm##",
+        "##################",
+      ],
+      objects: [
+        { type: "chest", x: 3, y: 3 },
+        { type: "enemy", x: 6, y: 3, name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss" },
+        { type: "enemy", x: 13, y: 5, name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", guardian: true },
+        { type: "exit", x: 16, y: 2 },
+      ],
+    },
+    {
+      name: "Versunkene Kammern",
+      start: { x: 2, y: 2 },
+      tiles: [
+        "##################",
+        "##mm#mmm##mm#mmm##",
+        "#.......#........#",
+        "#......o#..~~~...#",
+        "#...~...#...~~...#",
+        "#####...#........#",
+        "#m......###.....m#",
+        "#................#",
+        "#m...~~...#.....m#",
+        "#....~~...#......#",
+        "##mm##m##mmm##mm##",
+        "##################",
+      ],
+      objects: [
+        { type: "chest", x: 2, y: 8 },
+        { type: "enemy", x: 13, y: 7, name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", guardian: true },
+        { type: "exit", x: 16, y: 3 },
+      ],
+    },
   ];
-  const start = { x: 2, y: 8 };
-  const enemy = { x: 13, y: 5 };
   const stone = ["#394b43", "#3e5045", "#445347", "#435348", "#4a5749"];
 
-  function walkable(x, y) {
-    return [".", "~"].includes(tiles[y]?.[x]);
+  const guardians = {
+    moss: { A: "#94ad78", B: "#587449", R: "#ffe59d", C: "#2b3733" },
+    stone: { A: "#98a68b", B: "#5e735f", R: "#ff9761", C: "#2b3733" },
+    deep: { A: "#8ba6a8", B: "#4b6873", R: "#a6f1ed", C: "#29343a" },
+  };
+  const enemyPixels = [
+    ".....CCCC.....", "....CAAAAC....", "...CAAAAABC...",
+    "...CARBBRBC...", ".CCCAAAAAACCC.", "CAABCAAAAACBAC",
+    "CABBCAABAACBAC", "CBBBCAABBACBBC", "CBBCBBBBBBCCBC",
+    ".CC.CBCCCBC.C.", "....CBC.CBC...", "...CCCC.CCCC..",
+  ];
+  const heroPixels = [
+    "...OOO....", "..OHHHO...", ".OHMMHHO..", ".OHHHHHO..",
+    ".OHSPSO...", "..OSSO....", "..OCCO..T.", ".OCCCCOT..",
+    ".OCCCCOT..", "..OBBO....", "..OO.OO...",
+  ];
+  const heroColors = {
+    O: "#25332b", H: "#cb915b", M: "#eac783", S: "#ddaf85",
+    P: "#302a23", C: "#8cc29e", T: "#c5d8bb", B: "#5d755d",
+  };
+  const key = (x, y) => `${x},${y}`;
+
+  function walkable(level, x, y) {
+    return [".", "~"].includes(level.tiles[y]?.[x]);
   }
 
-  function paint(canvas, hero, enemyCell) {
+  function visibleTiles(level, hero) {
+    const lit = new Set();
+    level.tiles.forEach((row, y) => [...row].forEach((_, x) => {
+      const dx = x - hero.x;
+      const dy = y - hero.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) return;
+      const length = Math.max(Math.abs(dx), Math.abs(dy));
+      for (let step = 1; step < length; step++) {
+        const col = hero.x + Math.round(dx * step / length);
+        const row = hero.y + Math.round(dy * step / length);
+        if (!walkable(level, col, row)) return;
+      }
+      lit.add(key(x, y));
+    }));
+    return lit;
+  }
+
+  function drawTools(canvas) {
     const ctx = canvas.getContext("2d");
     function box(color, x, y, width, height) {
       ctx.fillStyle = color;
       ctx.fillRect(x, y, width, height);
     }
-    function sprite(pixels, palette, x, y) {
+    function sprite(pixels, palette, x, y, scale = 1) {
       pixels.forEach((row, dy) => [...row].forEach((pixel, dx) => {
-        if (palette[pixel]) box(palette[pixel], x + dx, y + dy, 1, 1);
+        if (palette[pixel]) box(palette[pixel], x + dx * scale, y + dy * scale, scale, scale);
       }));
     }
+    function ellipse(color, x, y, rx, ry) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return { ctx, box, sprite, ellipse };
+  }
 
+  function paint(canvas, level, hero, known, lit, cleared, unlocked) {
+    const { ctx, box, sprite } = drawTools(canvas);
+    const { tiles } = level;
     tiles.forEach((row, y) => [...row].forEach((tile, x) => {
       const px = x * size;
       const py = y * size;
@@ -85,33 +168,57 @@ const Ruin = (() => {
       box("#ffd582", px, 24, 2, 4);
     }
 
-    if (enemyCell) {
-      const x = enemyCell.x * size + 8;
-      const y = enemyCell.y * size + 10;
-      box("#25322e", x - 10, y + 6, 20, 3);
-      sprite([
-        ".....CCCC.....", "....CAAAAC....", "...CAAAAABC...",
-        "...CARBBRBC...", ".CCCAAAAAACCC.", "CAABCAAAAACBAC",
-        "CABBCAABAACBAC", "CBBBCAABBACBBC", "CBBCBBBBBBCCBC",
-        ".CC.CBCCCBC.C.", "....CBC.CBC...", "...CCCC.CCCC..",
-      ], { C: "#2b3733", A: "#98a68b", B: "#5e735f", R: "#ff9761" }, x - 7, y - 6);
+    for (const object of level.objects) {
+      if (cleared.has(object) || !lit.has(key(object.x, object.y))) continue;
+      const x = object.x * size;
+      const y = object.y * size;
+      if (object.type === "enemy") {
+        sprite(enemyPixels, guardians[object.hue], x + 1, y + 3);
+      } else if (object.type === "chest") {
+        box("#212720", x + 2, y + 7, 12, 8);
+        box("#a47c51", x + 3, y + 6, 10, 4);
+        box("#765135", x + 3, y + 10, 10, 4);
+        box("#efbe72", x + 7, y + 9, 2, 4);
+      } else {
+        box("#1b2724", x + 2, y + 2, 12, 13);
+        for (let stair = 0; stair < 3; stair++) {
+          box(unlocked ? "#a7d6bb" : "#877967", x + 4, y + 5 + stair * 3, 8, 2);
+        }
+      }
     }
 
     const x = hero.x * size + 8;
     const y = hero.y * size + 10;
     box("#25322e", x - 6, y + 5, 12, 3);
-    sprite([
-      "...OOO....", "..OHHHO...", ".OHMMHHO..", ".OHHHHHO..",
-      ".OHSPSO...", "..OSSO....", "..OCCO..T.", ".OCCCCOT..",
-      ".OCCCCOT..", "..OBBO....", "..OO.OO...",
-    ], { O: "#25332b", H: "#cb915b", M: "#eac783", S: "#ddaf85", P: "#302a23", C: "#8cc29e", T: "#c5d8bb", B: "#5d755d" }, x - 5, y - 5);
+    sprite(heroPixels, heroColors, x - 5, y - 5);
 
-    const shade = ctx.createRadialGradient(144, 94, 64, 144, 94, 178);
-    shade.addColorStop(0, "#101c1800");
-    shade.addColorStop(1, "#101c188d");
-    box(shade, 0, 0, canvas.width, canvas.height);
-
+    tiles.forEach((row, y) => [...row].forEach((_, x) => {
+      const tile = key(x, y);
+      if (!lit.has(tile)) box(known.has(tile) ? "#1019159e" : "#141918", x * size, y * size, size, size);
+    }));
   }
 
-  return { size, start, enemy, walkable, paint };
+  function paintBattle(canvas, opponent, defeated, downstairs) {
+    const { ctx, box, sprite, ellipse } = drawTools(canvas);
+    const { width, height } = canvas;
+    const mood = downstairs ? ["#182a34", "#33454b", "#25393d"] : ["#222e25", "#3b4b37", "#2c392b"];
+    const background = ctx.createLinearGradient(0, 0, 0, height);
+    background.addColorStop(0, mood[0]);
+    background.addColorStop(1, mood[1]);
+    box(background, 0, 0, width, height);
+    for (let column = 0; column < 8; column++) {
+      const x = column * 42 - 12;
+      box(mood[0], x, 12 + column % 2 * 8, 15, 105);
+      box(mood[1], x + 12, 15 + column % 2 * 8, 3, 94);
+    }
+    box(mood[2], 0, 103, width, 89);
+    ellipse("#18221d", 76, 148, 57, 14);
+    ellipse("#18221d", 217, 115, 48, 12);
+    ellipse(mood[1], 76, 143, 57, 13);
+    ellipse(mood[1], 217, 111, 48, 12);
+    sprite(heroPixels, heroColors, 43, 82, 6);
+    if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 181, 50, 5);
+  }
+
+  return { size, levels, walkable, visibleTiles, paint, paintBattle };
 })();
