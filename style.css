@@ -135,7 +135,7 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .deck-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .battle-scene { position: relative; }
 #battle, #map-frame { background: #19201e; }
-#map { max-width: 620px; margin-inline: auto; }
+
 .battle-value {
   position: absolute;
   pointer-events: none;
@@ -168,7 +168,7 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .scene .step { margin: 0; padding: 14px; border-block: 0; }
 .game[data-combat] .inventory { display: none; }
 #battle-round { z-index: 1; }
-#battle-art { width: 100%; height: clamp(240px, 52dvh, 585px); }
+#map, #battle-art { width: 100%; height: clamp(240px, 52dvh, 585px); }
 #battle-vitals .vitals { display: block; }
 #battle-vitals .vitals > div {
   position: absolute;
@@ -201,9 +201,33 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 #ability-inspector { position: relative; }
 .inspector-close { position: absolute; top: 2px; right: 3px; min-height: 28px; padding: 1px 8px; }
 #inspected-name { padding-right: 22px; }
-.combat-bag { color: var(--muted); font-size: .85rem; }
-.combat-bag summary { cursor: pointer; width: fit-content; padding: 4px 2px; }
-.combat-bag div { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 4px; }
+#combat-bag {
+  width: min(390px, calc(100% - 32px));
+  padding: 18px;
+  color: var(--cream);
+  background: #222b25;
+  border: 1px solid #718678;
+  border-radius: 12px;
+}
+#combat-bag::backdrop { background: #101612a6; }
+#combat-bag p { margin-top: 5px; color: var(--muted); font-size: .88rem; }
+#combat-bag form { margin-top: 10px; }
+#battle-dice {
+  position: absolute;
+  inset: 20% auto auto 50%;
+  width: min(66%, 550px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  image-rendering: auto;
+  filter: drop-shadow(0 10px 6px #101511a0);
+}
+#battle-cue { font: 600 clamp(1.05rem, 2.2vw, 1.65rem)/1.2 Georgia, serif; }
+.map-event.live-turn { background: #2b342a; border-top-color: #687560; }
+.game[data-phase="action"] #stage, .game[data-phase="shop"] #stage {
+  color: var(--gold);
+  font-size: clamp(1.55rem, 2.8vw, 2.2rem);
+}
 
 @media (min-width: 900px) {
   main { width: min(1760px, calc(100% - 48px)); padding: 14px 0; }
@@ -211,7 +235,7 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   .game { display: grid; grid-template-columns: minmax(0, 1fr) clamp(270px, 25vw, 350px); }
   .game[data-combat] { --battle-controls: 320px; }
   .game[data-combat][data-manual] { --battle-controls: 365px; }
-  #battle-art { height: clamp(240px, calc(100dvh - var(--battle-controls, 320px)), 630px); }
+  #map, #battle-art { height: clamp(240px, calc(100dvh - var(--battle-controls, 320px)), 630px); }
   .game[data-combat] .step {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(230px, 42%);

@@ -116,22 +116,43 @@ const Rules = (() => {
     return impact(ability, fight.stats)[tier] + (ability.effect === "Schaden" ? fight.focus : 0);
   }
 
+  function preview(fight) {
+    const { w6, w20 } = fight.roll;
+    const id = fight.faces[w6 - 1];
+    const ability = abilities[id];
+    const rolled = rolledAmount(fight);
+    if (ability.effect === "Heilung") return { amount: Math.min(fight.stats.life - fight.hero, rolled) };
+    if (ability.effect === "Rüstung") {
+      const turns = ability.armorTurns ?? effects.armorTurns;
+      return { amount: Math.min(effects.maxArmor, Math.max(fight.armor, rolled)), extra: `${turns} Gegneraktionen` };
+    }
+    const amount = Math.min(fight.enemy, rolled);
+    if (amount === fight.enemy) return { amount };
+    if (id === "fire" && w20 >= 7) {
+      return { amount, extra: `Brand · ${Math.max(fight.burnTurns, w20 >= 16 ? 3 : 2)} Gegneraktionen` };
+    }
+    if (id === "blade" && w20 >= 16) return { amount, extra: "Brechen" };
+    if (id === "frost" && w20 >= 16 && fight.intent.name !== "Eröffnungszug") return { amount, extra: "Einfrieren" };
+    if (id === "feint" && w20 >= 7) return { amount, extra: `Nächster Treffer +${effects.focus}` };
+    return { amount };
+  }
+
   function applyAbility(fight) {
     const id = fight.faces[fight.roll.w6 - 1];
     const ability = abilityFor(fight);
-    const amount = rolledAmount(fight);
+    const { amount } = preview(fight);
     switch (ability.effect) {
       case "Heilung": {
-        const restored = Math.min(fight.stats.life - fight.hero, amount);
+        const restored = amount;
         fight.hero += restored;
         return `${restored} LP geheilt`;
       }
       case "Rüstung":
-        fight.armor = Math.min(effects.maxArmor, Math.max(fight.armor, amount));
+        fight.armor = amount;
         fight.armorTurns = ability.armorTurns ?? effects.armorTurns;
         return `${fight.armor} Rüstung für ${fight.armorTurns} Gegneraktionen`;
       default: {
-        const damage = Math.min(fight.enemy, amount);
+        const damage = amount;
         fight.enemy -= damage;
         fight.focus = 0;
         if (fight.enemy && id === "fire" && fight.roll.w20 >= 7) {
@@ -232,7 +253,7 @@ const Rules = (() => {
       const response = enemyTurn(fight, stagger, enemyRoll);
       const lost = previousHealth - fight.hero;
       events.push(...response);
-      frames.push(frame(fight, attackedHero ? fight.intent.name : response[0],
+      frames.push(frame(fight, attackedHero ? `${fight.opponent.name} setzt ${fight.intent.name} ein` : response[0],
         attackedHero ? "enemy" : null, "hero", lost ? `−${lost} LP`
           : attackedHero ? (previousArmor ? "Geblockt" : "Abgewehrt") : "", lost ? "damage" : "support",
         attackedHero ? { w20: enemyRoll } : null));
@@ -260,5 +281,5 @@ const Rules = (() => {
   }
 
   return { baseStats, initialFaces, dice, abilities, beginFight, validRoll, commitRoll,
-    reroll, abilityFor, rolledAmount, resolve, impact, items, canUseItem, potionRecovery, rollTier };
+    reroll, abilityFor, rolledAmount, preview, resolve, impact, items, canUseItem, potionRecovery, rollTier };
 })();

@@ -7,6 +7,7 @@
   <title>Dice RPG · Die Moosruine</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="ruin.js"></script>
+  <script defer src="dice.js"></script>
   <script defer src="rules.js"></script>
   <script defer src="game.js"></script>
 </head>
@@ -32,9 +33,16 @@
             <div id="battle-vitals"></div>
             <div id="battle-roll" class="battle-value" aria-hidden="true" hidden></div>
             <div id="battle-value" class="battle-value" aria-hidden="true" hidden></div>
+            <canvas id="battle-dice" width="440" height="180" aria-hidden="true" hidden></canvas>
+            <dialog id="combat-bag" aria-labelledby="combat-bag-title">
+              <h2 id="combat-bag-title">Tasche</h2>
+              <p>Ein Gegenstand kostet eine Aktion.</p>
+              <div id="combat-items" class="actions"></div>
+              <form method="dialog"><button class="quiet">Zurück zum Kampf</button></form>
+            </dialog>
           </div>
           <div class="map-event" id="map-event" role="status" aria-live="polite">
-            <div id="battle-cue" hidden></div>
+            <div id="battle-cue"></div>
             <div id="player-result"></div>
             <div id="enemy-result"></div>
           </div>
