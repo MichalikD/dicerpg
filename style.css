@@ -288,3 +288,20 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   margin-top: 8px;
 }
 .dice-speed input { width: 100%; margin: 0; accent-color: var(--gold); }
+
+.game-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.game-nav a { color: var(--mint); font-size: .9rem; }
+.game[data-phase="loot"] .step {
+  border-top: 1px solid var(--gold);
+  background: #323228;
+}
+.game[data-phase="loot"] #instruction { color: var(--cream); font-size: 1.15rem; }
+.seed-setup select {
+  max-width: 22rem;
+  padding: 6px;
+  color: var(--cream);
+  background: #222b25;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}

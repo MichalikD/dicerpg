@@ -9,6 +9,7 @@
   <script defer src="ruin.js"></script>
   <script defer src="dice.js"></script>
   <script defer src="rules.js"></script>
+  <script defer src="rooms.js"></script>
   <script defer src="game.js"></script>
 </head>
 <body>
@@ -19,7 +20,10 @@
         <h1>Die Moosruine</h1>
         <p id="run-seed" class="roll-bands" hidden></p>
       </div>
-      <button id="restart" class="quiet" type="button" hidden>Neu starten</button>
+      <div class="game-nav">
+        <a id="maker-link" href="maker.html">Mapmaker</a>
+        <button id="restart" class="quiet" type="button" hidden>Neu starten</button>
+      </div>
     </header>
     <div class="game" id="game">
       <section class="scene" aria-label="Ruine">
@@ -79,6 +83,7 @@
             <div id="enemy-vitals" hidden>
               <label for="enemy-hp"><strong id="battle-name"></strong> <span id="enemy-text"></span></label>
               <meter id="enemy-hp" min="0"></meter>
+              <p class="combat-status" id="enemy-armor" hidden></p>
               <p class="combat-status" id="charge-status" hidden>Schwerer Schlag vorbereitet</p>
               <p class="combat-status burn-status" id="burn-status" hidden>Brand</p>
             </div>

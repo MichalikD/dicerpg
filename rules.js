@@ -49,6 +49,7 @@ const Rules = (() => {
     light: { name: "Hieb", damage: 4 },
     heavy: { name: "Wuchthieb", damage: 7 },
     wait: { name: "Ausholen", damage: 0, prepares: true },
+    ward: { name: "Panzerhaltung", damage: 0, wards: true },
     charged: { name: "Schwerer Schlag", damage: 9 },
     ember: { name: "Gluthieb", damage: 4, ignites: true },
   };
@@ -76,6 +77,7 @@ const Rules = (() => {
       roll: null,
       veto: 1,
       charged: false,
+      enemyArmor: 0,
       armor: 0,
       armorTurns: 0,
       enemyBurning: false,
@@ -131,7 +133,7 @@ const Rules = (() => {
       const turns = ability.armorTurns ?? effects.armorTurns;
       return { amount: Math.min(effects.maxArmor, Math.max(fight.armor, rolled)), extra: `${turns} Gegneraktionen` };
     }
-    const amount = Math.min(fight.enemy, rolled);
+    const amount = Math.min(fight.enemy, Math.max(0, rolled - fight.enemyArmor));
     if (amount === fight.enemy) return { amount };
     if (id === "fire" && w20 >= 7) {
       return { amount, extra: "Brand" };
@@ -155,6 +157,8 @@ const Rules = (() => {
         fight.armorTurns = ability.armorTurns ?? effects.armorTurns;
         break;
       default:
+        const strength = Math.max(0, rolledAmount(fight) - (guarded ? guard.cost : 0));
+        fight.enemyArmor = Math.max(0, fight.enemyArmor - strength);
         fight.enemy -= amount;
         fight.focus = 0;
         if (fight.enemy && fight.roll.w20 >= 7) {
@@ -197,8 +201,8 @@ const Rules = (() => {
   }
 
   function frame(fight, text, actor, target, impactText, tone, roll = null, detail = "") {
-    const { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, focus, charged } = fight;
-    return { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, focus, charged, text, actor, target, impactText, tone, roll, detail };
+    const { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, focus, charged, enemyArmor } = fight;
+    return { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, focus, charged, enemyArmor, text, actor, target, impactText, tone, roll, detail };
   }
 
   function applyBurn(fight, target, random, frames) {
@@ -214,7 +218,7 @@ const Rules = (() => {
       w20 < 11 ? "Brand bleibt" : "Brand erlischt"));
   }
 
-  function resolve(fight, random = Math.random, itemId = null, guarded = false) {
+  function resolve(fight, random = Math.random, itemId = null, guarded = false, statusRandom = random) {
     if (fight.phase !== "action" && !(itemId && fight.phase === "ability")) return null;
     if (itemId && (guarded || !canUseItem(itemId, fight.hero, fight.stats.life, true))) return null;
 
@@ -232,7 +236,8 @@ const Rules = (() => {
       fight.hero += restored;
       actionText = "Du trinkst einen Heiltrank";
     } else if (itemId === "bomb") {
-      const damage = Math.min(fight.enemy, items.bomb.damage);
+      const damage = Math.min(fight.enemy, Math.max(0, items.bomb.damage - fight.enemyArmor));
+      fight.enemyArmor = Math.max(0, fight.enemyArmor - items.bomb.damage);
       fight.enemy -= damage;
       if (fight.enemy) fight.enemyBurning = true;
       actionText = "Du wirfst eine Glutbombe";
@@ -245,13 +250,13 @@ const Rules = (() => {
     const attacked = before.enemy !== fight.enemy;
     const healed = fight.hero - before.hero;
     const shielded = !itemId && ability.effect === "Rüstung";
-    const impactText = attacked || ability?.effect === "Schaden" ? `−${before.enemy - fight.enemy} LP`
+    const impactText = attacked || itemId === "bomb" || ability?.effect === "Schaden" ? `−${before.enemy - fight.enemy} LP`
       : shielded ? `${fight.armor} Rüstung` : `+${healed} LP`;
-    const damageAction = attacked || ability?.effect === "Schaden";
+    const damageAction = attacked || itemId === "bomb" || ability?.effect === "Schaden";
     const frames = [frame(fight, guarded ? `Abfangen · ${actionText}` : actionText, attacked ? "hero" : null,
       damageAction ? "enemy" : "hero", impactText, damageAction ? "damage" : "support", null, abilityDetail)];
 
-    applyBurn(fight, "hero", random, frames);
+    applyBurn(fight, "hero", statusRandom, frames);
     const opening = fight.intent.name === "Eröffnungszug";
     const reactionIndex = fight.hero && fight.enemy && !opening ? frames.length : null;
     if (reactionIndex !== null) {
@@ -265,12 +270,13 @@ const Rules = (() => {
         const previousHealth = fight.hero;
         const response = enemyTurn(fight, stagger, enemyRoll, guarded);
         fight.charged = Boolean(intent.prepares);
-        const move = attackedHero ? `${fight.opponent.name} setzt ${intent.name} ein` : `${fight.opponent.name} holt aus`;
-        const detail = intent.prepares ? "Schwerer Schlag vorbereitet" : response.detail;
+        if (intent.wards) fight.enemyArmor = 3;
+        const move = intent.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${intent.name} ein`;
+        const detail = intent.prepares ? "Schwerer Schlag vorbereitet" : intent.wards ? "3 Panzer" : response.detail;
         frames.push(frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
           previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail));
       }
-      applyBurn(fight, "enemy", random, frames);
+      applyBurn(fight, "enemy", statusRandom, frames);
     } else if (opening) {
       advanceArmor(fight);
     }
