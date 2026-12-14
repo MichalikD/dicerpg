@@ -5,6 +5,31 @@ const arena = get("map");
 const actions = get("actions");
 const faces = get("faces");
 const diceMode = get("dice-mode");
+const diceSpeed = get("dice-speed");
+
+function syncDiceSpeed() {
+  get("dice-speed-value").textContent = `${Number(diceSpeed.value).toLocaleString("de-DE")}×`;
+}
+
+function rollDuration(duration) {
+  return Math.round(duration / Number(diceSpeed.value));
+}
+
+try {
+  const saved = Number(localStorage.getItem("dicerpg.diceSpeed"));
+  if (saved >= .5 && saved <= 2) diceSpeed.value = saved;
+} catch {
+  // The range control works without browser storage.
+}
+syncDiceSpeed();
+diceSpeed.addEventListener("input", () => {
+  syncDiceSpeed();
+  try {
+    localStorage.setItem("dicerpg.diceSpeed", diceSpeed.value);
+  } catch {
+    // The chosen speed stays available on the current page.
+  }
+});
 const directions = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 const keys = {
   arrowleft: "left", a: "left", arrowright: "right", d: "right",
@@ -484,7 +509,7 @@ async function revealRoll(target) {
   if (Object.keys(virtual).length && !reducedMotion.matches) {
     rollReveal = reveal;
     render();
-    await DiceAnimation.play(get("battle-dice"), virtual, 820, () => rollReveal === reveal);
+    await DiceAnimation.play(get("battle-dice"), virtual, rollDuration(820), () => rollReveal === reveal);
     if (rollReveal !== reveal) return;
     rollReveal = null;
   }
@@ -530,13 +555,13 @@ function showStep(title, description) {
   get("instruction").textContent = description;
 }
 
-function resolve(itemId = null) {
+function resolve(itemId = null, guarded = false) {
   if (playback || rollReveal || (itemId && !usableCombatItems().includes(itemId))) return;
-  const result = Rules.resolve(fight, combatRandom, itemId);
+  const result = Rules.resolve(fight, combatRandom, itemId, guarded);
   if (!result) return;
   if (itemId) inventory[itemId]--;
   rerollTarget = null;
-  playback = { round: result.round, frames: result.frames, index: 0, shown: result.before };
+  playback = { round: result.round, frames: result.frames, reactionIndex: result.reactionIndex, index: 0, shown: result.before };
   playCombatFrame(playback);
 }
 
@@ -547,9 +572,9 @@ async function playCombatFrame(sequence) {
   sequence.rollLanded = false;
   sequence.ready = false;
   render();
-  if (frame.actor === "enemy" && frame.roll) {
+  if (frame.roll) {
     if (!reducedMotion.matches) {
-      await DiceAnimation.play(get("battle-dice"), frame.roll, 620, () => playback === sequence, true);
+      await DiceAnimation.play(get("battle-dice"), frame.roll, rollDuration(620), () => playback === sequence, frame.actor === "enemy" || frame.target === "enemy");
       if (playback !== sequence) return;
     }
     sequence.rollLanded = true;
@@ -557,16 +582,22 @@ async function playCombatFrame(sequence) {
   }
   await animateAction(sequence, frame);
   if (playback !== sequence) return;
-  sequence.ready = true;
-  renderAfterAction();
+  sequence.index++;
+  if (sequence.index === sequence.reactionIndex) {
+    sequence.ready = true;
+    renderAfterAction();
+  } else if (sequence.index < sequence.frames.length) {
+    playCombatFrame(sequence);
+  } else {
+    finishCombatTurn();
+  }
 }
 
 function advanceCombat() {
-  if (!playback?.ready) return;
-  if (++playback.index < playback.frames.length) {
-    playCombatFrame(playback);
-    return;
-  }
+  if (playback?.ready) playCombatFrame(playback);
+}
+
+function finishCombatTurn() {
   playback = null;
   if (fight.phase === "reward") {
     gold += fight.opponent.gold;
@@ -580,9 +611,10 @@ function advanceCombat() {
 
 function animateAction(sequence, frame) {
   const reduced = reducedMotion.matches;
-  const duration = reduced ? 650 : frame.actor === "enemy" ? 800 : frame.actor ? 950 : 900;
+  const duration = frame.roll && frame.tone === "burn" ? 1150
+    : reduced ? 650 : frame.actor === "enemy" ? 850 : frame.actor ? 950 : 900;
   const motionAt = .12;
-  const impactAt = frame.actor ? .42 : .37;
+  const impactAt = frame.roll && frame.tone === "burn" ? 0 : frame.actor ? .42 : .37;
   return new Promise(done => {
     let start;
     function draw(timestamp) {
@@ -758,12 +790,12 @@ function render() {
   const cue = get("battle-cue");
   const value = get("battle-value");
   const rollBadge = get("battle-roll");
-  rollBadge.hidden = !frame?.roll || frame.actor !== "enemy" || !playback?.rollLanded || playback.impact;
+  rollBadge.hidden = !frame?.roll || !playback?.rollLanded || (playback.impact && frame.tone !== "burn");
   rollBadge.textContent = frame?.roll ? rollText(frame.roll) : "";
-  rollBadge.dataset.target = "enemy";
+  rollBadge.dataset.target = frame?.actor === "enemy" ? "enemy" : frame?.target ?? "hero";
   cue.textContent = frame ? [
     frame.text,
-    frame.actor === "enemy" && playback.rollLanded ? rollText(frame.roll) : "",
+    frame.roll && playback.rollLanded ? rollText(frame.roll) : "",
     playback.impact ? frame.impactText : "",
     playback.impact ? frame.detail : "",
   ].filter(Boolean).join(" · ")
@@ -795,6 +827,7 @@ function render() {
   const armor = get("armor-status");
   armor.hidden = !(inCombat && displayed.armor);
   armor.textContent = armor.hidden ? "" : `${displayed.armor} Rüstung · ${displayed.armorTurns} ${displayed.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
+  get("charge-status").hidden = !(inCombat && displayed.charged);
   get("burn-status").hidden = !(inCombat && displayed.enemyBurning);
   get("hero-burn-status").hidden = !(inCombat && displayed.heroBurning);
   battleEffects.hidden = !inCombat;
@@ -863,7 +896,15 @@ function render() {
         back.id = "veto-back";
         actions.append(back);
       } else {
-        actions.append(button("Auslösen", () => resolve(), true));
+        const guarded = Rules.preview(fight, true);
+        const choices = document.createElement("div");
+        choices.className = "combat-choices";
+        choices.append(
+          button("Ausspielen", () => resolve(), true),
+          button(`Abfangen · ${guarded.amount} ${ability.effect} · bis zu ${Rules.guard.block} blocken`,
+            () => resolve(null, true)),
+        );
+        actions.append(choices);
         renderItemActions();
         if (fight.veto) {
           const options = document.createElement("div");
