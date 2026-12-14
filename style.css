@@ -274,3 +274,17 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .seed-setup input[aria-invalid="true"] { border-color: #db9777; }
 .seed-setup p { color: var(--muted); font-size: .85rem; }
 .seed-setup button { justify-self: start; }
+
+#charge-status { color: var(--gold); }
+.combat-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: 7px; }
+.combat-choices button { font-size: .88rem; }
+.dice-speed {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 2.4em;
+  gap: 7px;
+  align-items: center;
+  font-size: .84rem;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.dice-speed input { width: 100%; margin: 0; accent-color: var(--gold); }

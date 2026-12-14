@@ -79,6 +79,7 @@
             <div id="enemy-vitals" hidden>
               <label for="enemy-hp"><strong id="battle-name"></strong> <span id="enemy-text"></span></label>
               <meter id="enemy-hp" min="0"></meter>
+              <p class="combat-status" id="charge-status" hidden>Schwerer Schlag vorbereitet</p>
               <p class="combat-status burn-status" id="burn-status" hidden>Brand</p>
             </div>
           </div>
@@ -121,6 +122,11 @@
             <option value="physical">Beide echt</option>
           </select>
         </label>
+        <div class="dice-speed">
+          <label for="dice-speed">Würfeltempo</label>
+          <input id="dice-speed" type="range" min="0.5" max="2" step="0.25" value="1">
+          <output id="dice-speed-value" for="dice-speed">1×</output>
+        </div>
       </section>
     </div>
   </main>
