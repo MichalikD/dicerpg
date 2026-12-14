@@ -2,6 +2,17 @@
 
 const Ruin = (() => {
   const size = 16;
+  const enemies = {
+    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["light", "light", "heavy"] },
+    sentinel: { name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["light", "heavy", "wait", "wait"] },
+    cinder: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["ember", "ember", "light"] },
+    shell: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["ward", "ward", "light"] },
+  };
+
+  function enemy(kind, fields) {
+    return { type: "enemy", ...enemies[kind], ...fields };
+  }
+
   const firstFloor = {
     entry: "hall",
     rooms: {
@@ -66,8 +77,7 @@ const Ruin = (() => {
           "##################",
         ],
         objects: [
-          { type: "enemy", id: "moosling", x: 8, y: 5, name: "Moosling", health: 13,
-            initiative: 0, power: -1, hue: "moss", gold: 3, guardian: true },
+          enemy("mossling", { id: "moosling", x: 8, y: 5, guardian: true }),
           { type: "cache", x: 12, y: 5, guard: "moosling", rewards: ["iron", "ember"] },
           { type: "door", x: 15, y: 5, to: "gate", guarded: true, label: "Zum Osttor" },
         ],
@@ -108,9 +118,7 @@ const Ruin = (() => {
           "##################",
         ],
         objects: [
-          { type: "enemy", x: 11, y: 5, name: "Steinwächter", health: 21,
-            initiative: 2, power: 0, hue: "stone", gold: 6, guardian: true,
-            attacks: ["light", "heavy", "heavy", "wait", "wait", "wait"] },
+          enemy("sentinel", { x: 11, y: 5, guardian: true }),
           { type: "exit", x: 16, y: 5 },
         ],
       },
@@ -136,7 +144,7 @@ const Ruin = (() => {
       ],
       objects: [
         { type: "chest", x: 2, y: 8 },
-        { type: "enemy", x: 13, y: 7, name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, guardian: true, rewards: ["renew"] },
+        { type: "enemy", x: 13, y: 7, name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, guardian: true, attacks: ["ward", "heavy", "light"], rewards: ["renew"] },
         { type: "exit", x: 16, y: 3 },
       ],
     },
@@ -167,8 +175,67 @@ const Ruin = (() => {
     ],
   };
 
-  function createRun() {
-    return [firstFloor, ...lowerLevels, bossLevel];
+  const sideRooms = [
+    firstFloor.rooms.alcove,
+    {
+      name: "Glutgang",
+      start: { x: 2, y: 2 },
+      tiles: [
+        "##################",
+        "#m...............#",
+        "#...........~~...#",
+        "#####.#####.######",
+        "#...#.#...#......#",
+        "#...#.#...#..~~..#",
+        "#.....#..........#",
+        "#.....#..........#",
+        "#................#",
+        "##################",
+      ],
+      objects: [
+        enemy("cinder", { x: 5, y: 5 }),
+        { type: "chest", x: 3, y: 5, item: "potion" },
+        { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
+      ],
+    },
+    {
+      name: "Schieferpass",
+      start: { x: 2, y: 2 },
+      tiles: [
+        "##################",
+        "#.........#......#",
+        "#.........#......#",
+        "#..o..o...#..o...#",
+        "#.........#......#",
+        "#....~~~.........#",
+        "#.........#......#",
+        "#.........#...o..#",
+        "#.........#......#",
+        "##################",
+      ],
+      objects: [
+        enemy("shell", { x: 12, y: 5 }),
+        { type: "chest", x: 15, y: 6, item: "bomb", rewards: ["frost"] },
+        { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
+      ],
+    },
+  ];
+
+  function createRun(random = () => 0, communityRooms = []) {
+    const pool = [...sideRooms, ...communityRooms.map(room => ({
+      ...room,
+      objects: room.objects.map(object => object.type === "exit"
+        ? { ...object, type: "door", to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" }
+        : object),
+    }))];
+    const alcove = pool[Math.floor(random() * pool.length)];
+    const hall = {
+      ...firstFloor.rooms.hall,
+      objects: firstFloor.rooms.hall.objects.map(object => object.to === "alcove"
+        ? { ...object, label: `Seitengang · ${alcove.name}` }
+        : object),
+    };
+    return [{ ...firstFloor, rooms: { ...firstFloor.rooms, hall, alcove } }, ...lowerLevels, bossLevel];
   }
 
   const stone = ["#394b43", "#3e5045", "#445347", "#435348", "#4a5749"];
@@ -176,6 +243,7 @@ const Ruin = (() => {
   const guardians = {
     moss: { A: "#94ad78", B: "#587449", R: "#ffe59d", C: "#2b3733" },
     stone: { A: "#98a68b", B: "#5e735f", R: "#ff9761", C: "#2b3733" },
+    ember: { A: "#c08665", B: "#965742", R: "#ffe19c", C: "#3d302b" },
     deep: { A: "#8ba6a8", B: "#4b6873", R: "#a6f1ed", C: "#29343a" },
   };
   const enemyPixels = [
@@ -369,5 +437,5 @@ const Ruin = (() => {
     if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 242 + (pose.enemy ?? 0), 42, 6);
   }
 
-  return { size, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
+  return { size, enemies, enemy, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
 })();

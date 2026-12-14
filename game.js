@@ -84,7 +84,18 @@ function shopStock() {
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const abilityCap = 6;
 let floorIndex = 0;
-const runLevels = Ruin.createRun();
+let runLevels = Ruin.createRun();
+const launch = new URLSearchParams(location.search);
+const testId = launch.get("test");
+let runMode = launch.get("play") === "campaign" ? "campaign" : "curated";
+let selectedChest = null;
+let lootMessage = "";
+const authored = RoomFiles.load();
+const ownRooms = authored.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
+const campaignRooms = authored.order.map(id => RoomFiles.playable(authored.rooms.find(entry => entry.id === id)?.room));
+const campaignReady = campaignRooms.length > 0 && campaignRooms.every(Boolean);
+const testRoom = testId ? RoomFiles.playable(authored.rooms.find(entry => entry.id === testId)?.room) : null;
+if (testRoom) get("maker-link").href = `maker.html?room=${encodeURIComponent(testId)}`;
 let floor = runLevels[0];
 let level = floor.rooms[floor.entry];
 let roomKnowledge = new Map();
@@ -102,7 +113,9 @@ let selectedSlot = null;
 let deckDraft = null;
 let seedDraft = "";
 let runSeed = null;
-let combatRandom;
+let playerRandom;
+let enemyRandom;
+let statusRandom;
 let shopMessage = "";
 let returnFromDeck = "explore";
 let known = new Set();
@@ -119,7 +132,7 @@ let inspectedFace = null;
 let battleLoot = "";
 let playback = null;
 
-const virtualRoll = sides => 1 + Math.floor(combatRandom() * sides);
+const virtualRoll = key => 1 + Math.floor(playerRandom[key]() * Rules.dice[key]);
 
 function renderAfterAction() {
   render();
@@ -127,8 +140,11 @@ function renderAfterAction() {
 }
 
 function startFight(opponent) {
-  combatRandom = seededRandom(`combat:${floorIndex}:${level.name}:${opponent.x},${opponent.y}`);
-  fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent }, combatRandom);
+  const encounter = `${floorIndex}:${level.name}:${opponent.x},${opponent.y}`;
+  playerRandom = { w6: seededRandom(`w6:${encounter}`), w20: seededRandom(`w20:${encounter}`) };
+  enemyRandom = seededRandom(`combat:${encounter}`);
+  statusRandom = seededRandom(`status:${encounter}`);
+  fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent }, enemyRandom);
   battleLoot = "";
   lastRoll = null;
   rerollTarget = null;
@@ -161,8 +177,10 @@ function reset() {
   seedDraft = "";
   deckDraft = null;
   shopMessage = "";
-  floor = runLevels[0];
+  floor = Ruin.createRun()[0];
   level = floor.rooms[floor.entry];
+  selectedChest = null;
+  lootMessage = "";
   roomKnowledge = new Map();
   routeChoices = null;
   get("combat-bag").close();
@@ -185,7 +203,8 @@ function reset() {
   rerollTarget = null;
   journey = "class";
   clearRewardSelection();
-  renderAfterAction();
+  if (testRoom) beginRun(classes[0]);
+  else renderAfterAction();
 }
 
 function renderSeedSetup() {
@@ -212,7 +231,21 @@ function renderSeedSetup() {
     get("seed-roll").focus({ preventScroll: true });
   });
   roll.id = "seed-roll";
-  panel.append(label, input, hint, roll);
+  const modeLabel = document.createElement("label");
+  modeLabel.htmlFor = "run-mode";
+  modeLabel.textContent = "Raumauswahl";
+  const modes = document.createElement("select");
+  modes.id = "run-mode";
+  modes.append(new Option("Mitgelieferte Räume", "curated"));
+  const pool = new Option("Mitgelieferte und eigene Räume", "mixed");
+  pool.disabled = !ownRooms.length;
+  const campaign = new Option(authored.campaignName || "Eigene Kampagne", "campaign");
+  campaign.disabled = !campaignReady;
+  modes.append(pool, campaign);
+  if (!campaignReady && runMode === "campaign") runMode = "curated";
+  modes.value = runMode;
+  modes.addEventListener("change", () => { runMode = modes.value; });
+  panel.append(label, input, hint, roll, modeLabel, modes);
   actions.append(panel);
 }
 
@@ -228,6 +261,8 @@ function updateSeedControls() {
 function beginRun(selectedClass) {
   runSeed = seedDraft.trim() ? parseSeed(seedDraft) : freshSeed();
   if (!runSeed) return;
+  runLevels = testRoom ? [testRoom] : runMode === "campaign" && campaignReady ? campaignRooms
+    : Ruin.createRun(seededRandom("layout"), runMode === "mixed" ? ownRooms : []);
   deck = [...selectedClass.faces];
   collection = {};
   for (const id of deck) collection[id] = (collection[id] ?? 0) + 1;
@@ -411,7 +446,9 @@ function moveTo(next) {
   if (object?.type === "chest" || object?.type === "cache") {
     const guardDown = !object.guard || level.objects.some(item => item.id === object.guard && cleared.has(item));
     if (guardDown) {
-      takeChest(object);
+      selectedChest = object;
+      journey = "chest";
+      renderAfterAction();
       return;
     }
     notice = "Der Moosling bewacht den Vorrat.";
@@ -463,7 +500,7 @@ function rollControl(target, label, handler) {
   const manual = realDice(target);
   const inputs = {};
   const collect = () => Object.fromEntries(keys.map(key =>
-    [key, inputs[key] ? inputs[key].valueAsNumber : virtualRoll(Rules.dice[key])]));
+    [key, inputs[key] ? inputs[key].valueAsNumber : virtualRoll(key)]));
   if (!manual.length) {
     actions.append(button(label, () => handler(collect()), true));
     return;
@@ -528,7 +565,9 @@ function commitVeto(target, values) {
   revealRoll(target);
 }
 
-function takeChest(chest) {
+function takeChest() {
+  const chest = selectedChest;
+  if (!chest || journey !== "chest" || cleared.has(chest)) return;
   const loot = [];
   if (chest.type === "chest") {
     const id = chest.item ?? "potion";
@@ -542,7 +581,15 @@ function takeChest(chest) {
     if (collectAbility(id)) loot.push(Rules.abilities[id].name);
   }
   cleared.add(chest);
-  notice = loot.length ? `Eingepackt: ${loot.join(", ")}.` : "Alle enthaltenen Fähigkeiten sind bereits vollständig gesammelt.";
+  lootMessage = loot.length ? loot.join(" · ") : "Diese Fähigkeiten sind bereits vollständig gesammelt.";
+  journey = "loot";
+  renderAfterAction();
+}
+
+function finishChest() {
+  journey = "explore";
+  selectedChest = null;
+  lootMessage = "";
   renderAfterAction();
 }
 
@@ -557,7 +604,7 @@ function showStep(title, description) {
 
 function resolve(itemId = null, guarded = false) {
   if (playback || rollReveal || (itemId && !usableCombatItems().includes(itemId))) return;
-  const result = Rules.resolve(fight, combatRandom, itemId, guarded);
+  const result = Rules.resolve(fight, enemyRandom, itemId, guarded, statusRandom);
   if (!result) return;
   if (itemId) inventory[itemId]--;
   rerollTarget = null;
@@ -828,6 +875,9 @@ function render() {
   armor.hidden = !(inCombat && displayed.armor);
   armor.textContent = armor.hidden ? "" : `${displayed.armor} Rüstung · ${displayed.armorTurns} ${displayed.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
   get("charge-status").hidden = !(inCombat && displayed.charged);
+  const enemyArmor = get("enemy-armor");
+  enemyArmor.hidden = !(inCombat && displayed.enemyArmor);
+  enemyArmor.textContent = enemyArmor.hidden ? "" : `${displayed.enemyArmor} Panzer`;
   get("burn-status").hidden = !(inCombat && displayed.enemyBurning);
   get("hero-burn-status").hidden = !(inCombat && displayed.heroBurning);
   battleEffects.hidden = !inCombat;
@@ -841,7 +891,9 @@ function render() {
 
   switch (phase) {
     case "class":
-      showStep("Startwürfel wählen", "Drei Ebenen bis zum Wurzelkoloss.");
+      showStep("Startwürfel wählen", testId ? "Dieser Testraum fehlt oder ist noch nicht spielbar."
+        : launch.get("play") === "campaign" && !campaignReady ? "Die Kampagne enthält keinen vollständigen spielbaren Raumablauf." : "");
+
       renderSeedSetup();
       for (const candidate of classes) {
         const start = button(`${candidate.name} · ${candidate.summary}`, () => beginRun(candidate));
@@ -852,6 +904,18 @@ function render() {
       break;
     case "explore":
       showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
+      break;
+    case "chest": {
+      showStep(selectedChest.type === "cache" ? "Waffenvorrat" : "Truhe", "");
+      actions.append(button("Öffnen", takeChest, true));
+      const back = button("Weitergehen", finishChest);
+      back.id = "chest-back";
+      actions.append(back);
+      break;
+    }
+    case "loot":
+      showStep("Eingepackt", lootMessage);
+      actions.append(button("Weiter", finishChest, true));
       break;
     case "route":
       showStep("Weggabelung", "Beide Wege führen zum Osttor. Sobald du einen Gang betrittst, schließt sich der Rückweg.");
@@ -914,7 +978,7 @@ function render() {
           for (const [target, label] of [["w6", "W6 neu"], ["w20", "W20 neu"], ["both", "Beide neu"]]) {
             options.append(button(label, () => {
               if (!realDice(target).length) {
-                commitVeto(target, Object.fromEntries(rollTargets[target].map(key => [key, virtualRoll(Rules.dice[key])])));
+                commitVeto(target, Object.fromEntries(rollTargets[target].map(key => [key, virtualRoll(key)])));
                 return;
               }
               rerollTarget = target;
@@ -1001,7 +1065,8 @@ function render() {
       for (const choice of upgrades) actions.append(button(choice.label, () => upgrade(choice)));
       break;
     case "finished":
-      showStep("Ruine durchquert", `Der Wurzelkoloss ist besiegt. Du erreichst den Ausgang mit ${health} LP und ${gold} Gold.`);
+      const title = testRoom ? "Raumtest abgeschlossen" : runMode === "campaign" ? "Kampagne abgeschlossen" : "Ruine durchquert";
+      showStep(title, `Du erreichst den Ausgang mit ${health} LP und ${gold} Gold.`);
       actions.append(button("Neuer Lauf", reset, true));
       break;
   }
@@ -1073,6 +1138,7 @@ document.addEventListener("keydown", event => {
     if (journey === "deck") leaveDeck(false);
     else if (get("veto-back")) get("veto-back").click();
     else if (get("route-back")) get("route-back").click();
+    else if (get("chest-back")) finishChest();
     else if (!get("ability-inspector").hidden) get("close-inspector").click();
     else if (!fight && journey === "upgrade") {
       journey = "shop";

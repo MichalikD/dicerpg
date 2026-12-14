@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mapmaker · Dice RPG</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="maker.css">
+  <script defer src="ruin.js"></script>
+  <script defer src="rooms.js"></script>
+  <script defer src="maker.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div><p class="brand">Dice RPG</p><h1>Mapmaker</h1></div>
+      <a href="index.html">Zum Spiel</a>
+    </header>
+    <p id="maker-status" role="status"></p>
+    <div class="maker">
+      <section class="maker-control" aria-label="Raum verwalten und bearbeiten">
+        <label for="room-select">Deine Räume</label>
+        <select id="room-select"></select>
+        <div class="maker-tools">
+          <button id="new-room" type="button">Neuer Raum</button>
+          <button id="import-button" type="button">JSON importieren</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+          <button id="export-room" type="button">Raum exportieren</button>
+        </div>
+        <label for="room-name">Raumname</label>
+        <input id="room-name" maxlength="60">
+        <fieldset><legend>Kacheln</legend><div class="maker-tools" id="tiles"></div></fieldset>
+        <fieldset><legend>Platzierungen</legend><div class="maker-tools" id="objects"></div></fieldset>
+        <p>Wähle ein Werkzeug und klicke ins Raster. Mit den Pfeiltasten wechselst du das Feld, mit Enter zeichnest du.</p>
+        <button id="test-room" class="primary" type="button">Raum testen</button>
+      </section>
+      <section class="maker-map" aria-label="Raumraster">
+        <div id="grid" class="maker-grid" aria-label="Kacheln des Raums"></div>
+        <ul id="issues" aria-live="polite"></ul>
+      </section>
+      <section class="maker-campaign" aria-labelledby="campaign-title">
+        <h2 id="campaign-title">Kampagne</h2>
+        <div class="maker-tools">
+          <label for="campaign-name">Name</label>
+          <input id="campaign-name" maxlength="60" placeholder="Eigene Kampagne">
+          <button id="add-room" type="button">Aktuellen Raum anhängen</button>
+        </div>
+        <ol id="campaign-order"></ol>
+        <div class="maker-tools">
+          <button id="export-campaign" type="button">Kampagne exportieren</button>
+          <button id="play-campaign" class="primary" type="button">Kampagne spielen</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

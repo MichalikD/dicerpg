@@ -23,3 +23,22 @@ Für Offline-Tests kannst du das Repository herunterladen, entpacken und `index.
 - Zwischen den Ebenen gibt es einen Händler und eine Aufwertung. Deine LP werden mitgenommen. Ein Upgrade für maximales Leben erhöht dabei auch deine aktuellen LP um 5. Eine Niederlage beendet den Lauf.
 
 Auf der Karte bewegen dich Pfeile oder WASD. E öffnet den W6-Umbau. In Menüs wählst du mit den Pfeilen und bestätigst mit Enter. Esc schließt Dialoge oder geht bei einer offenen Auswahl zurück.
+
+## Eigene Räume und Kampagnen
+
+- Öffne **Mapmaker**, bemale das Raster und platziere Start, Ausgänge, Truhen und Gegner. Der Editor meldet, wenn eine Platzierung vom Start aus unerreichbar ist. Mit **Raum testen** startest du direkt dort.
+- Der Editor speichert Entwürfe im aktuellen Browserprofil. Exportiere Räume oder Kampagnen als JSON, um sie zu sichern oder zu teilen. Die Dateien lassen sich wieder importieren.
+- Eine eigene Kampagne besteht aus einer festen Raumfolge. Im eingebauten Lauf zieht der Seed eine Variante des Seitengangs. Mit eigenen Räumen im Pool können auch importierte oder selbst gebaute spielbare Räume dort auftauchen.
+- Truhen öffnest du mit **Öffnen** oder **Enter**. Die Beute wird sofort eingepackt und bleibt bis **Weiter** sichtbar.
+- Spielerwürfe, Gegnerwürfe, Statuswürfe und Raumwahl haben eigene Zufallsfolgen. Bei gleichem Seed, Gegner, Spielerwürfen und Entscheidungen bleibt die Gegnerfolge beim Wechsel des Würfelmodus gleich.
+
+## Vorlage für neue W6-Fähigkeiten
+
+| Feld | Beispiel |
+| --- | --- |
+| Name und Symbol | Glutspeer · ✷ |
+| Wirkung bei W20 1–6 / 7–15 / 16–20 | 2 / 3 / 5 Schaden |
+| Zusatzeffekt und Auslöser | Brand ab W20 16 |
+| Wann würdest du die Seite einbauen? | Gegen Gegner, die länger durchhalten |
+
+Namen, Symbole und Grundstärken stehen in `rules.js` bei `abilities`. Vorhandene Zusatzeffekte werden über die Kampflogik ausgelöst. Für eine neue Regel braucht der Effekt eine eigene Umsetzung.
