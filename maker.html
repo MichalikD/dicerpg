@@ -11,7 +11,7 @@
   <script defer src="maker.js"></script>
 </head>
 <body>
-  <main>
+  <main inert>
     <header class="masthead">
       <div><p class="brand">Dice RPG</p><h1>Mapmaker</h1></div>
       <a href="index.html">Zum Spiel</a>
@@ -29,8 +29,19 @@
         </div>
         <label for="room-name">Raumname</label>
         <input id="room-name" maxlength="60">
+        <fieldset>
+          <legend>Raumgröße</legend>
+          <div class="maker-tools room-dimensions">
+            <label>Spalten <input id="room-width" type="number" min="5" max="48" step="1"></label>
+            <label>Zeilen <input id="room-height" type="number" min="5" max="36" step="1"></label>
+          </div>
+          <p id="resize-info" aria-live="polite"></p>
+          <button id="resize-room" type="button">Größe anwenden</button>
+        </fieldset>
         <fieldset><legend>Kacheln</legend><div class="maker-tools" id="tiles"></div></fieldset>
-        <fieldset><legend>Platzierungen</legend><div class="maker-tools" id="objects"></div></fieldset>
+        <fieldset><legend>Platzierungen</legend><div class="maker-tools" id="objects"></div>
+          <label><input id="required-enemy" type="checkbox"> Als Pflichtgegner setzen</label>
+        </fieldset>
         <p>Wähle ein Werkzeug und klicke ins Raster. Mit den Pfeiltasten wechselst du das Feld, mit Enter zeichnest du.</p>
         <button id="test-room" class="primary" type="button">Raum testen</button>
       </section>
@@ -45,7 +56,9 @@
           <input id="campaign-name" maxlength="60" placeholder="Eigene Kampagne">
           <button id="add-room" type="button">Aktuellen Raum anhängen</button>
         </div>
+        <p>Der erste Raum ist der Start. Für jeden Ausgang kannst du ein Ziel oder das Kampagnenende wählen.</p>
         <ol id="campaign-order"></ol>
+        <p id="campaign-issues" aria-live="polite"></p>
         <div class="maker-tools">
           <button id="export-campaign" type="button">Kampagne exportieren</button>
           <button id="play-campaign" class="primary" type="button">Kampagne spielen</button>

@@ -90,12 +90,14 @@ const testId = launch.get("test");
 let runMode = launch.get("play") === "campaign" ? "campaign" : "curated";
 let selectedChest = null;
 let lootMessage = "";
-const authored = RoomFiles.load();
-const ownRooms = authored.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
-const campaignRooms = authored.order.map(id => RoomFiles.playable(authored.rooms.find(entry => entry.id === id)?.room));
-const campaignReady = campaignRooms.length > 0 && campaignRooms.every(Boolean);
-const testRoom = testId ? RoomFiles.playable(authored.rooms.find(entry => entry.id === testId)?.room) : null;
-if (testRoom) get("maker-link").href = `maker.html?room=${encodeURIComponent(testId)}`;
+let authored;
+let ownRooms;
+let campaignRooms;
+let campaignReady;
+let testRoom;
+let nextFloor = null;
+let pendingExit = null;
+let visitedFloors = new Map();
 let floor = runLevels[0];
 let level = floor.rooms[floor.entry];
 let roomKnowledge = new Map();
@@ -116,6 +118,7 @@ let runSeed = null;
 let playerRandom;
 let enemyRandom;
 let statusRandom;
+let playerStatusRandom;
 let shopMessage = "";
 let returnFromDeck = "explore";
 let known = new Set();
@@ -144,6 +147,7 @@ function startFight(opponent) {
   playerRandom = { w6: seededRandom(`w6:${encounter}`), w20: seededRandom(`w20:${encounter}`) };
   enemyRandom = seededRandom(`combat:${encounter}`);
   statusRandom = seededRandom(`status:${encounter}`);
+  playerStatusRandom = seededRandom(`player-status:${encounter}`);
   fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent }, enemyRandom);
   battleLoot = "";
   lastRoll = null;
@@ -166,13 +170,18 @@ function enterRoom(id, arrival) {
 
 function enterLevel() {
   floor = runLevels[floorIndex];
-  roomKnowledge = new Map();
-  cleared = new Set();
+  if (!visitedFloors.has(floorIndex)) visitedFloors.set(floorIndex, { knowledge: new Map(), cleared: new Set() });
+  const savedFloor = visitedFloors.get(floorIndex);
+  roomKnowledge = savedFloor.knowledge;
+  cleared = savedFloor.cleared;
   enterRoom(floor.entry);
 }
 
 function reset() {
   floorIndex = 0;
+  visitedFloors = new Map();
+  pendingExit = null;
+  nextFloor = null;
   runSeed = null;
   seedDraft = "";
   deckDraft = null;
@@ -455,23 +464,50 @@ function moveTo(next) {
   }
   if (object?.type === "exit") {
     if (!exitUnlocked()) {
-      notice = "Der Ausgang ist versiegelt. Besiege den Wächter dieser Ebene.";
+      const remaining = level.objects.filter(item => item.guardian && !cleared.has(item));
+      notice = `Ausgang versiegelt. Besiege zuerst: ${remaining.map(item => item.name).join(", ")}.`;
     } else {
-      boughtItems = new Set();
-      shopMessage = "";
-      journey = floorIndex + 1 < runLevels.length ? "shop" : "finished";
-      renderAfterAction();
+      const inCampaign = runMode === "campaign" && !testRoom;
+      const destination = inCampaign ? RoomFiles.campaignTarget(authored.links, runLevels.length, floorIndex, object)
+        : floorIndex + 1 < runLevels.length ? floorIndex + 1 : null;
+      if (inCampaign && authored.links.some(link => link.from === floorIndex && link.x === object.x && link.y === object.y)) {
+        pendingExit = { destination };
+        journey = "campaign-exit";
+        renderAfterAction();
+      } else {
+        followExit(destination);
+      }
       return;
     }
   }
   render();
 }
 
+function followExit(destination) {
+  pendingExit = null;
+  nextFloor = destination;
+  if (visitedFloors.has(destination)) {
+    floorIndex = destination;
+    enterLevel();
+    return;
+  }
+  boughtItems = new Set();
+  shopMessage = "";
+  journey = destination === null ? "finished" : "shop";
+  renderAfterAction();
+}
+
+function cancelExit() {
+  pendingExit = null;
+  journey = "explore";
+  renderAfterAction();
+}
+
 function upgrade({ stat, amount, label }) {
   stats[stat] += amount;
   if (stat === "life") health += amount;
-  floorIndex++;
-
+  floorIndex = nextFloor;
+  nextFloor = null;
   enterLevel();
 }
 
@@ -495,12 +531,12 @@ function realDice(target) {
     (diceMode.value === "mixed" && key === "w20"));
 }
 
-function rollControl(target, label, handler) {
+function rollControl(target, label, handler, roll = virtualRoll) {
   const keys = rollTargets[target];
   const manual = realDice(target);
   const inputs = {};
   const collect = () => Object.fromEntries(keys.map(key =>
-    [key, inputs[key] ? inputs[key].valueAsNumber : virtualRoll(key)]));
+    [key, inputs[key] ? inputs[key].valueAsNumber : roll(key)]));
   if (!manual.length) {
     actions.append(button(label, () => handler(collect()), true));
     return;
@@ -608,7 +644,7 @@ function resolve(itemId = null, guarded = false) {
   if (!result) return;
   if (itemId) inventory[itemId]--;
   rerollTarget = null;
-  playback = { round: result.round, frames: result.frames, reactionIndex: result.reactionIndex, index: 0, shown: result.before };
+  playback = { round: result.round, frames: result.frames, reactionIndex: result.reactionIndex, acceptExtinguish: result.acceptExtinguish, index: 0, shown: result.before };
   playCombatFrame(playback);
 }
 
@@ -635,9 +671,47 @@ async function playCombatFrame(sequence) {
     renderAfterAction();
   } else if (sequence.index < sequence.frames.length) {
     playCombatFrame(sequence);
+  } else if (sequence.acceptExtinguish) {
+    sequence.extinguish = true;
+    renderAfterAction();
   } else {
     finishCombatTurn();
   }
+}
+
+async function commitExtinguish(w20) {
+  const sequence = playback;
+  if (!sequence?.extinguish || sequence.rolling || !Rules.validRoll(w20, 20)) return;
+  if (sequence.extinguishReroll) {
+    if (!fight.veto) return;
+    fight.veto--;
+  }
+  sequence.extinguishReroll = false;
+  sequence.rolling = true;
+  if (!realDice("w20").length && !reducedMotion.matches) {
+    render();
+    await DiceAnimation.play(get("battle-dice"), { w20 }, rollDuration(620), () => playback === sequence);
+    if (playback !== sequence) return;
+  }
+  sequence.rolling = false;
+  sequence.extinguishValue = w20;
+  renderAfterAction();
+}
+
+function cancelExtinguishReroll() {
+  playback.extinguishReroll = false;
+  renderAfterAction();
+}
+
+function acceptExtinguish() {
+  const sequence = playback;
+  if (!sequence?.extinguish || sequence.rolling || sequence.extinguishReroll) return;
+  const result = sequence.acceptExtinguish(sequence.extinguishValue);
+  if (!result) return;
+  sequence.acceptExtinguish = null;
+  sequence.extinguish = false;
+  sequence.reactionIndex = result.reactionIndex;
+  playCombatFrame(sequence);
 }
 
 function advanceCombat() {
@@ -767,7 +841,7 @@ function renderFaces() {
 function leaveBattle(loot = battleLoot) {
   cleared.add(fight.opponent);
   health = fight.hero;
-  notice = fight.opponent.guardian ? "Das Siegel am Ausgang ist gebrochen." : `${fight.opponent.name} ist besiegt.`;
+  notice = fight.opponent.guardian && exitUnlocked() ? "Das Siegel am Ausgang ist gebrochen." : `${fight.opponent.name} ist besiegt.`;
   if (loot) notice += ` ${loot}`;
   clearRewardSelection();
   fight = null;
@@ -805,8 +879,8 @@ function renderAbilityInspector() {
 }
 
 function render() {
-  const phase = playback ? "resolving" : rollReveal ? "revealing" : fight?.phase ?? journey;
-  const inCombat = ["ability", "action", "revealing", "resolving"].includes(phase);
+  const phase = playback?.extinguish ? "extinguish" : playback ? "resolving" : rollReveal ? "revealing" : fight?.phase ?? journey;
+  const inCombat = ["ability", "action", "revealing", "resolving", "extinguish"].includes(phase);
   const game = get("game");
   get("run-seed").hidden = !runSeed;
   get("run-seed").textContent = runSeed ? `Run-Seed ${runSeed}` : "";
@@ -868,7 +942,7 @@ function render() {
   get("controls-help").parentElement.hidden = phase !== "explore";
   const opening = get("opening");
   opening.hidden = !inCombat || Boolean(playback) || fight.intent.name !== "Eröffnungszug";
-  diceMode.disabled = phase === "action" || phase === "resolving" || phase === "revealing";
+  diceMode.disabled = ["action", "resolving", "revealing", "extinguish"].includes(phase);
   const battleEffects = get("battle-effects");
   battleEffects.textContent = inCombat ? `Veto: ${fight.veto}/1` : "";
   const armor = get("armor-status");
@@ -917,6 +991,12 @@ function render() {
       showStep("Eingepackt", lootMessage);
       actions.append(button("Weiter", finishChest, true));
       break;
+    case "campaign-exit": {
+      const { destination } = pendingExit;
+      showStep(destination === null ? "Kampagne beenden" : `Ausgang nach ${runLevels[destination].name}`, "");
+      actions.append(button("Weiter", () => followExit(destination), true), button("Zurück", cancelExit));
+      break;
+    }
     case "route":
       showStep("Weggabelung", "Beide Wege führen zum Osttor. Sobald du einen Gang betrittst, schließt sich der Rückweg.");
       for (const route of routeChoices) {
@@ -939,6 +1019,25 @@ function render() {
       showStep("", "");
       if (playback.ready) actions.append(button("Weiter", advanceCombat, true));
       break;
+    case "extinguish": {
+      const { extinguishValue, extinguishReroll, rolling } = playback;
+      if (rolling) {
+        showStep("Löschwurf", "Der W20 rollt.");
+      } else if (!extinguishValue || extinguishReroll) {
+        showStep(extinguishReroll ? "Löschwurf wiederholen" : "Löschwurf", "Ab W20 11 erlischt der Brand.");
+        rollControl("w20", "W20 würfeln", ({ w20 }) => commitExtinguish(w20), () => 1 + Math.floor(playerStatusRandom() * 20));
+        if (extinguishReroll) actions.append(button("Zum Ergebnis zurück", cancelExtinguishReroll));
+      } else {
+        showStep(`Löschwurf: W20 ${extinguishValue}`, extinguishValue >= 11 ? "Brand erlischt beim Übernehmen." : "Der Brand bleibt beim Übernehmen.");
+        actions.append(button("Ergebnis übernehmen", acceptExtinguish, true));
+        if (fight.veto) actions.append(button("Veto: W20 neu", () => {
+          playback.extinguishReroll = true;
+          if (!realDice("w20").length) commitExtinguish(1 + Math.floor(playerStatusRandom() * 20));
+          else renderAfterAction();
+        }));
+      }
+      break;
+    }
     case "ability":
       showStep("W6 und W20", diceMode.value === "physical" ? "Wirf beide Würfel und trage beide Zahlen ein."
         : diceMode.value === "mixed" ? "Trage deinen W20 ein. Der virtuelle W6 fällt beim Übernehmen."
@@ -1135,7 +1234,9 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (key === "escape" && !modal) {
-    if (journey === "deck") leaveDeck(false);
+    if (playback?.extinguishReroll) cancelExtinguishReroll();
+    else if (journey === "campaign-exit") cancelExit();
+    else if (journey === "deck") leaveDeck(false);
     else if (get("veto-back")) get("veto-back").click();
     else if (get("route-back")) get("route-back").click();
     else if (get("chest-back")) finishChest();
@@ -1188,4 +1289,12 @@ document.addEventListener("keydown", event => {
   }
 });
 
-reset();
+RoomFiles.load().then(saved => {
+  authored = saved;
+  ownRooms = authored.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
+  campaignRooms = authored.order.map(id => RoomFiles.playable(authored.rooms.find(entry => entry.id === id)?.room));
+  campaignReady = RoomFiles.campaignIssues(campaignRooms, authored.links).length === 0;
+  testRoom = testId ? RoomFiles.playable(authored.rooms.find(entry => entry.id === testId)?.room) : null;
+  if (testRoom) get("maker-link").href = `maker.html?room=${encodeURIComponent(testId)}`;
+  reset();
+});
