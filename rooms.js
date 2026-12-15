@@ -6,7 +6,11 @@ const RoomFiles = (() => {
   const cellKey = ({ x, y }) => `${x},${y}`;
   const itemTypes = { potion: "Heiltrank", bomb: "Glutbombe" };
 
-  function load() {
+  const widthLimit = 48;
+  const heightLimit = 36;
+  let database;
+
+  function legacyData() {
     try {
       const data = JSON.parse(localStorage.getItem(storageKey));
       return {
@@ -14,14 +18,69 @@ const RoomFiles = (() => {
         order: Array.isArray(data?.order) ? data.order : [],
         campaignName: typeof data?.campaignName === "string" ? data.campaignName : "",
         activeId: typeof data?.activeId === "string" ? data.activeId : null,
+        links: [],
       };
     } catch {
-      return { rooms: [], order: [], campaignName: "", activeId: null };
+      return { rooms: [], order: [], campaignName: "", activeId: null, links: [] };
     }
   }
 
-  function save(data) {
-    localStorage.setItem(storageKey, JSON.stringify(data));
+  function openDatabase() {
+    database ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open("dicerpg-mapmaker", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("work");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return database;
+  }
+
+  async function transaction(change) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("work", "readwrite");
+      const store = tx.objectStore("work");
+      const read = store.get("library");
+      let result;
+      read.onsuccess = () => {
+        const data = read.result ?? legacyData();
+        result = change(data);
+        store.put(data, "library");
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  function load() {
+    return transaction(data => data).catch(() => legacyData());
+  }
+
+  function save({ entries, campaign, activeId }) {
+    return transaction(data => {
+      const changes = [];
+      for (const entry of entries) {
+        const index = data.rooms.findIndex(room => room.id === entry.id);
+        const existing = data.rooms[index];
+        const conflict = existing && (existing.revision ?? 0) !== (entry.revision ?? 0);
+        const saved = { id: conflict ? crypto.randomUUID() : entry.id, revision: conflict ? 1 : (entry.revision ?? 0) + 1,
+          room: conflict ? { ...entry.room, name: `${entry.room.name.slice(0, 40)} (Tab-Konflikt)` } : entry.room };
+        if (conflict || !existing) data.rooms.push(saved);
+        else data.rooms[index] = saved;
+        changes.push({ original: entry.id, saved, conflict: conflict ? existing : null });
+        if (activeId === entry.id) activeId = saved.id;
+      }
+      const campaignConflict = campaign && (campaign.revision ?? 0) !== (data.campaignRevision ?? 0);
+      if (campaign && !campaignConflict) {
+        const replacements = new Map(changes.map(change => [change.original, change.saved.id]));
+        data.order = campaign.order.map(id => replacements.get(id) ?? id);
+        data.links = campaign.links;
+        data.campaignName = campaign.name;
+        data.campaignRevision = (data.campaignRevision ?? 0) + 1;
+      }
+      data.activeId = activeId;
+      return { changes, rooms: data.rooms, campaignConflict, campaignRevision: data.campaignRevision ?? 0 };
+    });
   }
 
   function blank() {
@@ -36,10 +95,10 @@ const RoomFiles = (() => {
 
   function readRoom(value) {
     const grid = value?.tiles;
-    if (!Array.isArray(grid) || grid.length < 5 || grid.length > 20 || typeof grid[0] !== "string" ||
-      grid[0].length < 5 || grid[0].length > 24 ||
+    if (!Array.isArray(grid) || grid.length < 5 || grid.length > heightLimit || typeof grid[0] !== "string" ||
+      grid[0].length < 5 || grid[0].length > widthLimit ||
       !grid.every(row => typeof row === "string" && row.length === grid[0].length && [...row].every(tile => Object.hasOwn(tiles, tile)))) {
-      throw new Error("Ein Raum braucht ein rechteckiges Raster mit 5–24 Spalten und 5–20 Zeilen.");
+      throw new Error("Ein Raum braucht ein rechteckiges Raster mit 5–48 Spalten und 5–36 Zeilen.");
     }
     const position = point => {
       if (!Number.isInteger(point?.x) || !Number.isInteger(point?.y) ||
@@ -55,7 +114,7 @@ const RoomFiles = (() => {
       const cell = position(object);
       if (object.type === "exit") return { ...cell, type: "exit" };
       if (object.type === "chest" && Object.hasOwn(itemTypes, object.item)) return { ...cell, type: "chest", item: object.item };
-      if (object.type === "enemy" && Object.hasOwn(Ruin.enemies, object.kind)) return { ...cell, type: "enemy", kind: object.kind };
+      if (object.type === "enemy" && Object.hasOwn(Ruin.enemies, object.kind)) return { ...cell, type: "enemy", kind: object.kind, required: object.required === true };
       throw new Error("Ein Objekt oder Gegner ist unbekannt.");
     });
     const start = value.start == null ? null : position(value.start);
@@ -101,7 +160,7 @@ const RoomFiles = (() => {
       return {
         ...room,
         objects: room.objects.map(object => object.type === "enemy"
-          ? Ruin.enemy(object.kind, { x: object.x, y: object.y })
+          ? Ruin.enemy(object.kind, { x: object.x, y: object.y, guardian: object.required })
           : object),
       };
     } catch {
@@ -109,14 +168,53 @@ const RoomFiles = (() => {
     }
   }
 
+  function campaignTarget(links, count, from, exit) {
+    const link = links.find(link => link.from === from && link.x === exit.x && link.y === exit.y);
+    return link ? link.to : from + 1 < count ? from + 1 : null;
+  }
+
+  function campaignIssues(rooms, links) {
+    if (!rooms.length || rooms.some(room => !room)) return ["Jeder Kampagnenraum braucht einen spielbaren Entwurf."];
+    const targets = rooms.map((room, from) => room.objects.filter(object => object.type === "exit")
+      .map(exit => campaignTarget(links, rooms.length, from, exit)));
+    const reachable = new Set([0]);
+    for (const from of reachable) {
+      for (const to of targets[from]) if (to !== null) reachable.add(to);
+    }
+    const canFinish = new Set();
+    while (true) {
+      const size = canFinish.size;
+      targets.forEach((destinations, from) => {
+        if (destinations.some(to => to === null || canFinish.has(to))) canFinish.add(from);
+      });
+      if (canFinish.size === size) break;
+    }
+    return rooms.flatMap((room, i) => !reachable.has(i) ? [`${i + 1}. ${room.name} ist vom Kampagnenstart aus unerreichbar.`]
+      : canFinish.has(i) ? [] : [`Von ${i + 1}. ${room.name} führt kein Weg zum Kampagnenende.`]);
+  }
+
   function decode(value) {
-    if (value?.version !== 1) throw new Error("Diese Dateiversion wird nicht unterstützt.");
-    if (value.type === "room") return { rooms: [readRoom(value.room)], name: "" };
+    if (value?.version !== 1 && value?.version !== 2) throw new Error("Diese Dateiversion wird nicht unterstützt.");
+    if (value.type === "room") return { rooms: [readRoom(value.room)], name: "", links: [] };
     if (value.type === "campaign" && Array.isArray(value.rooms) && value.rooms.length >= 1 && value.rooms.length <= 30) {
-      return { rooms: value.rooms.map(readRoom), name: String(value.name ?? "").trim().slice(0, 60) || "Eigene Kampagne" };
+      const rooms = value.rooms.map(readRoom);
+      const links = value.version === 2 ? value.links : [];
+      if (!Array.isArray(links) || links.length > 5000) throw new Error("Die Ausgangsverbindungen sind ungültig.");
+      const roomIndex = i => Number.isInteger(i) && i >= 0 && i < rooms.length;
+      const seen = new Set();
+      for (const link of links) {
+        if (!link || !roomIndex(link.from) || (link.to !== null && !roomIndex(link.to)) ||
+          !rooms[link.from].objects.some(exit => exit.type === "exit" && exit.x === link.x && exit.y === link.y)) {
+          throw new Error("Eine Verbindung verweist auf einen fehlenden Ausgang oder Raum.");
+        }
+        const key = `${link.from}:${link.x},${link.y}`;
+        if (seen.has(key)) throw new Error("Ein Ausgang hat mehrere Ziele.");
+        seen.add(key);
+      }
+      return { rooms, name: String(value.name ?? "").trim().slice(0, 60) || "Eigene Kampagne", links };
     }
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, itemTypes, load, save, blank, readRoom, problems, playable, decode };
+  return { tiles, itemTypes, widthLimit, heightLimit, load, save, blank, readRoom, problems, playable, campaignTarget, campaignIssues, decode };
 })();

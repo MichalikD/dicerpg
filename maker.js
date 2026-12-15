@@ -1,14 +1,16 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-const data = RoomFiles.load();
+let data;
+let saves = Promise.resolve(true);
+let conflictNotice = "";
 const statusLine = byId("maker-status");
 const roomSelect = byId("room-select");
 const roomName = byId("room-name");
 const grid = byId("grid");
 
 const requestedRoom = new URLSearchParams(location.search).get("room");
-let active = data.rooms.find(room => room.id === (requestedRoom ?? data.activeId)) ?? data.rooms[0];
+let active;
 let brush = { type: "tile", value: ".", label: "Boden" };
 let activeCell = 0;
 
@@ -20,16 +22,56 @@ function control(text, action) {
   return button;
 }
 
-function persist() {
-  try {
-    data.activeId = active.id;
-    RoomFiles.save(data);
-    statusLine.textContent = "Auf diesem Gerät gespeichert.";
-    return true;
-  } catch {
-    statusLine.textContent = "Der Browser konnte nicht speichern. Exportiere deine Arbeit als JSON.";
-    return false;
-  }
+function persist(entries = [], campaignChanged = false) {
+  const selected = active;
+  if (!conflictNotice) statusLine.textContent = "Speichert …";
+  saves = saves.then(async () => {
+    try {
+      const campaign = campaignChanged ? {
+        name: data.campaignName, order: [...data.order], links: structuredClone(data.links), revision: data.campaignRevision,
+      } : null;
+      const result = await RoomFiles.save({ entries: structuredClone(entries), campaign, activeId: selected.id });
+      let conflict = false;
+      result.changes.forEach((change, index) => {
+        const entry = entries[index];
+        entry.revision = change.saved.revision;
+        if (change.conflict) {
+          entry.id = change.saved.id;
+          entry.room.name = change.saved.room.name;
+          data.rooms.push(change.conflict);
+          if (active === entry) roomName.value = entry.room.name;
+          conflict = true;
+        }
+      });
+      const merged = result.rooms.filter(entry => !data.rooms.some(local => local.id === entry.id));
+      data.rooms.push(...merged);
+      if (campaign && !result.campaignConflict) {
+        data.campaignRevision = result.campaignRevision;
+        if (conflict) {
+          const replacements = new Map(result.changes.map(change => [change.original, change.saved.id]));
+          data.order = data.order.map(id => replacements.get(id) ?? id);
+        }
+      }
+      if (conflict || merged.length) {
+        renderRoomList();
+        renderOrder();
+      }
+      if (conflict) {
+        history.replaceState(null, "", "maker.html");
+        conflictNotice = "Speicherkonflikt: Beide Raumfassungen sind gespeichert. Deine Änderung steht als Tab-Konflikt in der Raumliste.";
+        statusLine.textContent = conflictNotice;
+      } else if (result.campaignConflict) {
+        statusLine.textContent = "Die Kampagne wurde in einem anderen Tab geändert. Exportiere deine Fassung als JSON, bevor du neu lädst.";
+      } else {
+        statusLine.textContent = conflictNotice || "Auf diesem Gerät gespeichert.";
+      }
+      return !result.campaignConflict;
+    } catch {
+      statusLine.textContent = "Der Browser konnte nicht speichern. Exportiere deine Arbeit als JSON.";
+      return false;
+    }
+  });
+  return saves;
 }
 
 function addRoom(room) {
@@ -47,8 +89,9 @@ function validate() {
   }));
   byId("test-room").disabled = issues.length > 0;
   byId("add-room").disabled = data.order.length >= 30;
-  byId("play-campaign").disabled = !data.order.length ||
-    data.order.some(id => !RoomFiles.playable(data.rooms.find(entry => entry.id === id)?.room));
+  const problems = data.order.length ? RoomFiles.campaignIssues(campaignRooms().map(RoomFiles.playable), validLinks()) : [];
+  byId("campaign-issues").textContent = problems.join(" ");
+  byId("play-campaign").disabled = !data.order.length || problems.length > 0;
   byId("export-campaign").disabled = !data.order.length;
 }
 
@@ -65,7 +108,16 @@ function paint(x, y, index) {
   const room = active.room;
   const onCell = point => point?.x === x && point?.y === y;
   const point = { x, y };
-  if (brush.type === "tile") {
+  const existing = room.objects.find(onCell);
+  if (brush.type === "required" && existing?.type !== "enemy") {
+    statusLine.textContent = "Wähle ein Feld mit einem Gegner.";
+    return;
+  }
+  if (brush.type === "required") {
+    existing.required = !existing.required;
+  } else if (brush.type === "enemy" && existing?.type === "enemy" && existing.kind === brush.value) {
+    existing.required = byId("required-enemy").checked;
+  } else if (brush.type === "tile") {
     const row = room.tiles[y];
     room.tiles[y] = row.slice(0, x) + brush.value + row.slice(x + 1);
   } else {
@@ -78,12 +130,15 @@ function paint(x, y, index) {
     if (brush.type === "start") room.start = point;
     else if (brush.type === "exit") room.objects.push({ ...point, type: "exit" });
     else if (brush.type === "chest") room.objects.push({ ...point, type: "chest", item: brush.value });
-    else if (brush.type === "enemy") room.objects.push({ ...point, type: "enemy", kind: brush.value });
+    else if (brush.type === "enemy") room.objects.push({ ...point, type: "enemy", kind: brush.value, required: byId("required-enemy").checked });
   }
-  persist();
+  const pruned = pruneLinks();
+  persist([active], pruned);
   renderGrid();
+  showResize();
   focusCell(index);
-  validate();
+  if (brush.type === "exit" || existing?.type === "exit") renderOrder();
+  else validate();
 }
 
 function renderGrid() {
@@ -93,7 +148,7 @@ function renderGrid() {
   const cells = room.tiles.flatMap((row, y) => [...row].map((tile, x) => {
     const placed = room.objects.find(object => object.x === x && object.y === y);
     const start = room.start?.x === x && room.start?.y === y;
-    const mark = start ? ["●", "Start"] : placed?.type === "enemy" ? ["⚔", Ruin.enemies[placed.kind].name]
+    const mark = start ? ["●", "Start"] : placed?.type === "enemy" ? [placed.required ? "⚑" : "⚔", Ruin.enemies[placed.kind].name + (placed.required ? " · Pflichtgegner" : "")]
       : placed?.type === "chest" ? ["▣", `Truhe · ${RoomFiles.itemTypes[placed.item]}`]
         : placed?.type === "exit" ? ["⇥", "Ausgang"] : ["", ""];
     const index = y * width + x;
@@ -135,6 +190,7 @@ addBrush("objects", "start", "", "Startpunkt");
 addBrush("objects", "exit", "", "Ausgang");
 Object.entries(RoomFiles.itemTypes).forEach(([value, name]) => addBrush("objects", "chest", value, `Truhe · ${name}`));
 Object.entries(Ruin.enemies).forEach(([value, enemy]) => addBrush("objects", "enemy", value, enemy.name));
+addBrush("objects", "required", "", "Pflichtgegner umschalten");
 addBrush("objects", "clear", "", "Platzierung löschen");
 
 function renderRoomList() {
@@ -142,15 +198,38 @@ function renderRoomList() {
   roomSelect.value = active.id;
 }
 
+function campaignRooms() {
+  return data.order.map(id => data.rooms.find(entry => entry.id === id)?.room);
+}
+
+function validLinks() {
+  const rooms = campaignRooms();
+  return data.links.filter(link => rooms[link.from]?.objects.some(exit =>
+    exit.type === "exit" && exit.x === link.x && exit.y === link.y));
+}
+
+function pruneLinks() {
+  const links = validLinks();
+  const changed = links.length !== data.links.length;
+  data.links = links;
+  return changed;
+}
+
 function renderOrder() {
   const field = byId("campaign-order");
-  field.replaceChildren(...data.order.map((id, index) => {
+  const rooms = campaignRooms();
+  field.replaceChildren(...rooms.map((room, index) => {
     const item = document.createElement("li");
-    item.textContent = data.rooms.find(entry => entry.id === id)?.room.name || "Unbenannter Raum";
+    item.textContent = room?.name || "Unbenannter Raum";
     const change = (newIndex, remove = false) => {
-      const [moved] = data.order.splice(index, 1);
-      if (!remove) data.order.splice(newIndex, 0, moved);
-      persist();
+      const indices = data.order.map((_, i) => i);
+      const [moved] = indices.splice(index, 1);
+      if (!remove) indices.splice(newIndex, 0, moved);
+      data.order = indices.map(i => data.order[i]);
+      data.links = data.links.map(link => ({
+        ...link, from: indices.indexOf(link.from), to: link.to === null ? null : indices.indexOf(link.to),
+      })).filter(link => link.from !== -1 && link.to !== -1);
+      persist([], true);
       renderOrder();
       field.children[Math.min(newIndex, field.children.length - 1)]?.querySelector("button:not(:disabled)")?.focus();
     };
@@ -159,10 +238,29 @@ function renderOrder() {
     up.disabled = index === 0;
     const down = control("↓", () => change(index + 1));
     down.setAttribute("aria-label", `Raum ${index + 1} nach unten`);
-    down.disabled = index === data.order.length - 1;
+    down.disabled = index === rooms.length - 1;
     const remove = control("Entfernen", () => change(index, true));
     remove.setAttribute("aria-label", `Raum ${index + 1} aus Kampagne entfernen`);
     item.append(up, down, remove);
+    for (const exit of (room?.objects ?? []).filter(object => object.type === "exit")) {
+      const line = document.createElement("label");
+      line.className = "exit-link";
+      line.textContent = `Ausgang ${exit.x + 1}, ${exit.y + 1}`;
+      const select = document.createElement("select");
+      select.append(new Option("Standardfolge", ""), new Option("Kampagne beenden", "end"));
+      rooms.forEach((target, i) => select.append(new Option(`${i + 1}. ${target?.name || "Unbenannter Raum"}`, String(i))));
+      const matches = link => link.from === index && link.x === exit.x && link.y === exit.y;
+      const link = data.links.find(matches);
+      select.value = !link ? "" : link.to === null ? "end" : String(link.to);
+      select.addEventListener("change", () => {
+        data.links = data.links.filter(existing => !matches(existing));
+        if (select.value !== "") data.links.push({ from: index, x: exit.x, y: exit.y, to: select.value === "end" ? null : Number(select.value) });
+        persist([], true);
+        validate();
+      });
+      line.append(select);
+      item.append(line);
+    }
     return item;
   }));
   validate();
@@ -172,13 +270,15 @@ function render() {
   activeCell = 0;
   renderRoomList();
   roomName.value = active.room.name;
+  updateRoomDimensions();
   byId("campaign-name").value = data.campaignName;
   renderGrid();
+  showResize();
   renderOrder();
 }
 
 function exportFile(value, filename) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, ...value }, null, 2)], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 2, ...value }, null, 2)], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
@@ -188,6 +288,7 @@ function exportFile(value, filename) {
 }
 
 roomSelect.addEventListener("change", () => {
+  conflictNotice = "";
   active = data.rooms.find(entry => entry.id === roomSelect.value);
   history.replaceState(null, "", "maker.html");
   persist();
@@ -195,38 +296,39 @@ roomSelect.addEventListener("change", () => {
 });
 roomName.addEventListener("input", () => {
   active.room.name = roomName.value;
-  persist();
+  persist([active]);
   renderRoomList();
   renderOrder();
 });
 byId("new-room").addEventListener("click", () => {
   active = addRoom(RoomFiles.blank());
   history.replaceState(null, "", "maker.html");
-  persist();
+  persist([active]);
   render();
   roomName.select();
 });
 byId("export-room").addEventListener("click", () => exportFile({ type: "room", room: active.room }, "dice-rpg-raum.json"));
-byId("test-room").addEventListener("click", () => {
-  if (persist()) location.href = `index.html?test=${encodeURIComponent(active.id)}`;
+byId("test-room").addEventListener("click", async () => {
+  if (await saves) location.href = `index.html?test=${encodeURIComponent(active.id)}`;
 });
 byId("campaign-name").addEventListener("input", event => {
   data.campaignName = event.target.value;
-  persist();
+  persist([], true);
 });
 byId("add-room").addEventListener("click", () => {
   if (data.order.length >= 30) return;
   data.order.push(active.id);
-  persist();
+  persist([], true);
   renderOrder();
 });
 byId("export-campaign").addEventListener("click", () => exportFile({
   type: "campaign",
   name: data.campaignName.trim() || "Eigene Kampagne",
-  rooms: data.order.map(id => data.rooms.find(entry => entry.id === id).room),
+  rooms: campaignRooms(),
+  links: validLinks(),
 }, "dice-rpg-kampagne.json"));
-byId("play-campaign").addEventListener("click", () => {
-  if (persist()) location.href = "index.html?play=campaign";
+byId("play-campaign").addEventListener("click", async () => {
+  if (await saves) location.href = "index.html?play=campaign";
 });
 byId("import-button").addEventListener("click", () => byId("import-file").click());
 byId("import-file").addEventListener("change", async event => {
@@ -235,7 +337,7 @@ byId("import-file").addEventListener("change", async event => {
   if (!file) return;
   try {
     if (file.size > 1024 * 1024) throw new Error("Die Datei ist größer als 1 MB.");
-    const { rooms, name } = RoomFiles.decode(JSON.parse(await file.text()));
+    const { rooms, name, links } = RoomFiles.decode(JSON.parse(await file.text()));
     if (name && data.order.length && !confirm("Die Raumfolge der aktuellen Kampagne durch den Import ersetzen? Deine Räume bleiben erhalten.")) return;
     const imported = rooms.map(addRoom);
     active = imported[0];
@@ -243,14 +345,70 @@ byId("import-file").addEventListener("change", async event => {
     if (name) {
       data.order = imported.map(entry => entry.id);
       data.campaignName = name;
+      data.links = links;
     }
-    if (persist()) statusLine.textContent = name ? `${name} importiert.` : "Raum importiert.";
     render();
+    if (await persist(imported, Boolean(name))) statusLine.textContent = name ? `${name} importiert.` : "Raum importiert.";
   } catch (error) {
     statusLine.textContent = `Import fehlgeschlagen: ${error.message}`;
   }
 });
 
-if (!active) active = addRoom(RoomFiles.blank());
-persist();
-render();
+const widthInput = byId("room-width");
+const heightInput = byId("room-height");
+const resizeInfo = byId("resize-info");
+widthInput.max = RoomFiles.widthLimit;
+heightInput.max = RoomFiles.heightLimit;
+
+function updateRoomDimensions() {
+  widthInput.value = active.room.tiles[0].length;
+  heightInput.value = active.room.tiles.length;
+  showResize();
+}
+
+function showResize() {
+  const room = active.room;
+  const [width, height] = [widthInput.valueAsNumber, heightInput.valueAsNumber];
+  const oldWidth = room.tiles[0].length;
+  const oldHeight = room.tiles.length;
+  const valid = widthInput.validity.valid && heightInput.validity.valid && Number.isInteger(width) && Number.isInteger(height);
+  [...grid.children].forEach((cell, index) => {
+    cell.toggleAttribute("data-clipped", valid && (index % oldWidth >= width || Math.floor(index / oldWidth) >= height));
+  });
+  byId("resize-room").disabled = !valid || (width === oldWidth && height === oldHeight);
+  if (!valid) {
+    resizeInfo.textContent = "Wähle 5–48 Spalten und 5–36 Zeilen.";
+    return;
+  }
+  const clipped = oldWidth * oldHeight - Math.min(width, oldWidth) * Math.min(height, oldHeight);
+  const clippedObjects = [room.start, ...room.objects].filter(point => point && (point.x >= width || point.y >= height));
+  resizeInfo.textContent = clipped ? `${clipped} Felder werden abgeschnitten${clippedObjects.length ? `, darunter ${clippedObjects.length} Platzierung(en)` : ""}.`
+    : "";
+}
+
+widthInput.addEventListener("input", showResize);
+heightInput.addEventListener("input", showResize);
+byId("resize-room").addEventListener("click", () => {
+  if (byId("resize-room").disabled) return;
+  const room = active.room;
+  const [width, height] = [widthInput.valueAsNumber, heightInput.valueAsNumber];
+  if (resizeInfo.textContent && !confirm(`${resizeInfo.textContent} Raum verkleinern?`)) return;
+  room.tiles = Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) =>
+    room.tiles[y]?.[x] ?? (x === 0 || y === 0 || x === width - 1 || y === height - 1 ? "#" : ".")).join(""));
+  const fits = point => point.x < width && point.y < height;
+  if (room.start && !fits(room.start)) room.start = null;
+  room.objects = room.objects.filter(fits);
+  const pruned = pruneLinks();
+  persist([active], pruned);
+  render();
+});
+
+RoomFiles.load().then(saved => {
+  data = saved;
+  active = data.rooms.find(room => room.id === (requestedRoom ?? data.activeId)) ?? data.rooms[0];
+  const isNew = !active;
+  if (isNew) active = addRoom(RoomFiles.blank());
+  render();
+  document.querySelector("main").inert = false;
+  if (isNew) persist([active]);
+});

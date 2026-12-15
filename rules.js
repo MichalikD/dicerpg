@@ -205,17 +205,19 @@ const Rules = (() => {
     return { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, focus, charged, enemyArmor, text, actor, target, impactText, tone, roll, detail };
   }
 
-  function applyBurn(fight, target, random, frames) {
-    if (!fight.hero || !fight.enemy || !fight[`${target}Burning`]) return;
+  function burnDamage(fight, target, frames) {
+    if (!fight.hero || !fight.enemy || !fight[`${target}Burning`]) return false;
     const damage = Math.min(fight[target], effects.burnDamage);
     fight[target] -= damage;
     const name = target === "hero" ? "Du brennst" : `${fight.opponent.name} brennt`;
     frames.push(frame(fight, name, null, target, `−${damage} LP`, "burn"));
-    if (!fight[target]) return;
-    const w20 = 1 + Math.floor(random() * dice.w20);
+    return fight[target] > 0;
+  }
+
+  function extinguish(fight, target, w20, frames, animate) {
     fight[`${target}Burning`] = w20 < 11;
-    frames.push(frame(fight, "Löschwurf", null, target, "", "burn", { w20 },
-      w20 < 11 ? "Brand bleibt" : "Brand erlischt"));
+    frames.push(frame(fight, animate ? "Löschwurf" : `Löschwurf · W20 ${w20}`, null, target, "", "burn",
+      animate ? { w20 } : null, w20 < 11 ? "Brand bleibt" : "Brand erlischt"));
   }
 
   function resolve(fight, random = Math.random, itemId = null, guarded = false, statusRandom = random) {
@@ -256,42 +258,59 @@ const Rules = (() => {
     const frames = [frame(fight, guarded ? `Abfangen · ${actionText}` : actionText, attacked ? "hero" : null,
       damageAction ? "enemy" : "hero", impactText, damageAction ? "damage" : "support", null, abilityDetail)];
 
-    applyBurn(fight, "hero", statusRandom, frames);
-    const opening = fight.intent.name === "Eröffnungszug";
-    const reactionIndex = fight.hero && fight.enemy && !opening ? frames.length : null;
-    if (reactionIndex !== null) {
-      if (frozen) {
+    function enemyResponse() {
+      const opening = fight.intent.name === "Eröffnungszug";
+      const reactionIndex = fight.hero && fight.enemy && !opening ? frames.length : null;
+      if (reactionIndex !== null) {
+        if (frozen) {
+          advanceArmor(fight);
+          frames.push(frame(fight, "Eingefroren · Gegner setzt aus", null, "enemy", "Frost", "frost"));
+        } else {
+          const { intent } = fight;
+          const attackedHero = intent.damage > 0;
+          const enemyRoll = attackedHero ? 1 + Math.floor(random() * dice.w20) : null;
+          const previousHealth = fight.hero;
+          const response = enemyTurn(fight, stagger, enemyRoll, guarded);
+          fight.charged = Boolean(intent.prepares);
+          if (intent.wards) fight.enemyArmor = 3;
+          const move = intent.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${intent.name} ein`;
+          const detail = intent.prepares ? "Schwerer Schlag vorbereitet" : intent.wards ? "3 Panzer" : response.detail;
+          frames.push(frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
+            previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail));
+        }
+        if (burnDamage(fight, "enemy", frames)) {
+          extinguish(fight, "enemy", 1 + Math.floor(statusRandom() * dice.w20), frames, true);
+        }
+      } else if (opening) {
         advanceArmor(fight);
-        frames.push(frame(fight, "Eingefroren · Gegner setzt aus", null, "enemy", "Frost", "frost"));
-      } else {
-        const { intent } = fight;
-        const attackedHero = intent.damage > 0;
-        const enemyRoll = attackedHero ? 1 + Math.floor(random() * dice.w20) : null;
-        const previousHealth = fight.hero;
-        const response = enemyTurn(fight, stagger, enemyRoll, guarded);
-        fight.charged = Boolean(intent.prepares);
-        if (intent.wards) fight.enemyArmor = 3;
-        const move = intent.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${intent.name} ein`;
-        const detail = intent.prepares ? "Schwerer Schlag vorbereitet" : intent.wards ? "3 Panzer" : response.detail;
-        frames.push(frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
-          previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail));
       }
-      applyBurn(fight, "enemy", statusRandom, frames);
-    } else if (opening) {
-      advanceArmor(fight);
+
+      if (!fight.enemy) {
+        fight.phase = "reward";
+      } else if (!fight.hero) {
+        fight.phase = "lost";
+      } else {
+        fight.turn++;
+        fight.phase = "ability";
+        fight.roll = null;
+        fight.intent = fight.charged ? attacks.charged : chooseIntent(fight.opponent, random);
+      }
+      return reactionIndex;
     }
 
-    if (!fight.enemy) {
-      fight.phase = "reward";
-    } else if (!fight.hero) {
-      fight.phase = "lost";
-    } else {
-      fight.turn++;
-      fight.phase = "ability";
-      fight.roll = null;
-      fight.intent = fight.charged ? attacks.charged : chooseIntent(fight.opponent, random);
+    const playerBurning = burnDamage(fight, "hero", frames);
+    if (playerBurning) {
+      // The opponent's reaction is resolved only after the player accepts the final W20.
+      let resolved = false;
+      const acceptExtinguish = w20 => {
+        if (resolved || !validRoll(w20, dice.w20)) return null;
+        resolved = true;
+        extinguish(fight, "hero", w20, frames, false);
+        return { reactionIndex: enemyResponse() };
+      };
+      return { round, before, frames, reactionIndex: null, acceptExtinguish };
     }
-    return { round, before, frames, reactionIndex };
+    return { round, before, frames, reactionIndex: enemyResponse() };
   }
 
   return { baseStats, initialFaces, dice, guard, abilities, beginFight, validRoll, commitRoll,
