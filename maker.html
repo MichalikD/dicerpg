@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="maker.css">
   <script defer src="ruin.js"></script>
+  <script defer src="rules.js"></script>
   <script defer src="rooms.js"></script>
   <script defer src="maker.js"></script>
 </head>
@@ -48,6 +49,11 @@
       <section class="maker-map" aria-label="Raumraster">
         <div id="grid" class="maker-grid" aria-label="Kacheln des Raums"></div>
         <ul id="issues" aria-live="polite"></ul>
+        <section id="enemy-profile" aria-labelledby="profile-name" hidden>
+          <h2 id="profile-name"></h2>
+          <p id="profile-stats"></p>
+          <dl id="profile-actions"></dl>
+        </section>
       </section>
       <section class="maker-campaign" aria-labelledby="campaign-title">
         <h2 id="campaign-title">Kampagne</h2>
@@ -65,6 +71,23 @@
         </div>
       </section>
     </div>
+    <dialog id="chest-editor" aria-labelledby="chest-title">
+      <form id="chest-form">
+        <h2 id="chest-title">Truheninhalt</h2>
+        <label for="loot-mode">Beuteart</label>
+        <select id="loot-mode">
+          <option value="fixed">Fest</option>
+          <option value="random">Zufällig</option>
+        </select>
+        <label for="loot-content" id="loot-content-label">Inhalt</label>
+        <select id="loot-content"></select>
+        <p id="loot-detail"></p>
+        <div class="maker-tools">
+          <button type="submit" class="primary">Truhe speichern</button>
+          <button type="button" id="chest-cancel">Abbrechen</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>

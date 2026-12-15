@@ -66,6 +66,25 @@ const Rules = (() => {
     return attacks[choices[Math.floor(random() * choices.length)]];
   }
 
+  function attackDamage(intent, opponent, tier) {
+    return Math.max(1, intent.damage + opponent.power + tier - 1);
+  }
+
+  function enemyActions(opponent) {
+    const choices = opponent.attacks ?? defaultAttacks;
+    return [...new Set(choices)].map(key => {
+      const action = attacks[key];
+      const attack = action.prepares ? attacks[action.prepares] : action;
+      const parts = [];
+      if (action.prepares) parts.push(`Kündigt ${attack.name} für den nächsten Zug an.`);
+      if (attack.damage) parts.push(`${attackDamage(attack, opponent, 0)}–${attackDamage(attack, opponent, 2)} Schaden vor Rüstung.`);
+      if (attack.ignites) parts.push("Setzt beim Treffer ab W20 7 in Brand.");
+      if (attack.breaks) parts.push("Bricht dich, wenn der Treffer LP kostet.");
+      if (action.wards) parts.push("Baut 3 Panzer auf.");
+      return { name: action.name, detail: parts.join(" ") };
+    });
+  }
+
   function impact(ability, stats) {
     const bonus = ability.effect === "Schaden" ? stats.damage : 0;
     return ability.impact.map(amount => amount + bonus);
@@ -141,19 +160,25 @@ const Rules = (() => {
       return { amount: Math.min(effects.maxArmor, Math.max(fight.armor, rolled)), extra: `${turns} Gegneraktionen` };
     }
     const strength = damageStrength(fight, rolled);
-    const stripArmor = id === "feint" && w20 >= 7;
+    const stripArmor = !guarded && id === "feint" && w20 >= 7;
     const armor = stripArmor ? fight.enemyArmor : Math.min(fight.enemyArmor, strength);
     const amount = Math.min(fight.enemy, stripArmor ? strength : strength - armor);
     const extras = [];
     if (fight.heroBroken) extras.push("Gebrochen · bis zu 3 weniger Schaden");
     if (armor) extras.push(`Panzer −${armor}`);
-    if (id === "cool" && w20 >= 7 && fight.heroBurning) extras.push("Eigener Brand erlischt");
-    if (amount < fight.enemy) {
-      if (id === "fire" && w20 >= 7) extras.push("Brand");
-      if (id === "blade" && w20 >= 16) extras.push("Brechen");
-      if (id === "frost" && w20 >= 16 && fight.intent.name !== "Eröffnungszug") extras.push("Einfrieren");
-    }
-    return { amount, armor, extra: extras.join(" · ") };
+    const effect = guarded ? null : attackEffect(fight, id, w20, amount);
+    const descriptions = { extinguish: "Eigener Brand erlischt", burn: "Brand", break: "Brechen", freeze: "Einfrieren" };
+    if (effect) extras.push(descriptions[effect]);
+    return { amount, armor, effect, extra: extras.join(" · ") };
+  }
+
+  function attackEffect(fight, id, w20, damage) {
+    if (id === "cool" && w20 >= 7 && fight.heroBurning) return "extinguish";
+    if (damage >= fight.enemy) return null;
+    if (id === "fire" && w20 >= 7) return "burn";
+    if (id === "blade" && w20 >= 16) return "break";
+    if (id === "frost" && w20 >= 16 && fight.intent.name !== "Eröffnungszug") return "freeze";
+    return null;
   }
 
   function damageStrength(fight, strength) {
@@ -161,9 +186,8 @@ const Rules = (() => {
   }
 
   function applyAbility(fight, outcome) {
-    const id = fight.faces[fight.roll.w6 - 1];
     const ability = abilityFor(fight);
-    const { amount, armor } = outcome;
+    const { amount, armor, effect } = outcome;
     if (ability.effect === "Heilung") {
       fight.hero += amount;
     } else if (ability.effect === "Rüstung") {
@@ -173,9 +197,9 @@ const Rules = (() => {
       fight.heroBroken = false;
       fight.enemyArmor -= armor;
       fight.enemy -= amount;
-      if (id === "cool" && fight.roll.w20 >= 7) fight.heroBurning = false;
-      if (fight.enemy && id === "fire" && fight.roll.w20 >= 7) fight.enemyBurning = true;
-      if (fight.enemy && id === "blade" && fight.roll.w20 >= 16) fight.enemyBroken = true;
+      if (effect === "extinguish") fight.heroBurning = false;
+      if (effect === "burn") fight.enemyBurning = true;
+      if (effect === "break") fight.enemyBroken = true;
     }
   }
 
@@ -191,7 +215,7 @@ const Rules = (() => {
 
   function enemyTurn(fight, w20, guarded) {
     const { intent } = fight;
-    const incoming = intent.damage ? Math.max(1, intent.damage + fight.opponent.power + rollTier(w20) - 1) : 0;
+    const incoming = intent.damage ? attackDamage(intent, fight.opponent, rollTier(w20)) : 0;
     const weakened = fight.enemyBroken ? Math.min(effects.stagger, incoming) : 0;
     if (intent.damage) fight.enemyBroken = false;
     const blocked = guarded ? Math.min(guard.block, incoming - weakened) : 0;
@@ -236,12 +260,11 @@ const Rules = (() => {
     if (fight.phase !== "action" && !(itemId && fight.phase === "ability")) return null;
     if (itemId && (guarded || !canUseItem(itemId, fight.hero, fight.stats.life, true, fight.heroBurning))) return null;
 
-    const { w6, w20 } = fight.roll ?? {};
     const round = fight.turn;
     const ability = itemId ? null : abilityFor(fight);
     const before = frame(fight);
-    const frozen = !itemId && fight.faces[w6 - 1] === "frost" && w20 >= 16 &&
-      fight.intent.name !== "Eröffnungszug";
+    const outcome = itemId ? null : preview(fight, guarded);
+    const frozen = outcome?.effect === "freeze";
     let actionText;
     let abilityDetail;
     if (itemId === "potion") {
@@ -263,7 +286,6 @@ const Rules = (() => {
       actionText = "Du wirfst eine Glutbombe";
     } else {
       actionText = ability.name;
-      const outcome = preview(fight, guarded);
       abilityDetail = outcome.extra;
       applyAbility(fight, outcome);
     }
@@ -332,5 +354,5 @@ const Rules = (() => {
   }
 
   return { baseStats, initialFaces, dice, guard, effects, abilities, beginFight, validRoll, commitRoll,
-    reroll, abilityFor, rolledAmount, preview, resolve, impact, items, canUseItem, potionRecovery, rollTier };
+    reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, items, canUseItem, potionRecovery, rollTier };
 })();
