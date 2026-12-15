@@ -628,17 +628,18 @@ function commitVeto(target, values) {
 function takeChest() {
   const chest = selectedChest;
   if (!chest || journey !== "chest" || cleared.has(chest)) return;
-  const loot = [];
-  if (chest.type === "chest") {
-    const id = chest.item ?? "potion";
-    inventory[id] = (inventory[id] ?? 0) + 1;
-    loot.push(Rules.items[id].name);
-  }
   const random = seededRandom(`loot:${floorIndex}:${level.name}:${chest.x},${chest.y}`);
-  const bonusPool = ["feint", "heal", "shield"];
-  const abilities = chest.rewards ?? (random() < .35 ? [bonusPool[Math.floor(random() * bonusPool.length)]] : []);
-  for (const id of abilities) {
-    if (collectAbility(id)) loot.push(Rules.abilities[id].name);
+  const loot = [];
+  for (const entry of RoomFiles.chestContents(chest, random, id => (collection[id] ?? 0) < abilityCap)) {
+    if (entry.kind === "item") {
+      inventory[entry.id] = (inventory[entry.id] ?? 0) + 1;
+      loot.push(RoomFiles.lootName(entry));
+    } else if (entry.kind === "gold") {
+      gold += entry.amount;
+      loot.push(`${entry.amount} Gold`);
+    } else if (collectAbility(entry.id)) {
+      loot.push(RoomFiles.lootName(entry));
+    }
   }
   cleared.add(chest);
   lootMessage = loot.length ? loot.join(" · ") : "Diese Fähigkeiten sind bereits vollständig gesammelt.";
@@ -1093,11 +1094,10 @@ function render() {
         const guarded = Rules.preview(fight, true);
         const choices = document.createElement("div");
         choices.className = "combat-choices";
-        choices.append(
-          button("Ausspielen", () => resolve(), true),
-          button(`Abfangen · ${guarded.amount} ${ability.effect} · bis zu ${Rules.guard.block} blocken`,
-            () => resolve(null, true)),
-        );
+        const guardLabel = `Abfangen · ${guarded.amount} ${ability.effect} · bis zu ${Rules.guard.block} blocken`;
+        const guardAction = button(guardLabel, () => resolve(null, true));
+        guardAction.title = "Abfangen verwendet die Grundwirkung ohne Zusatzeffekte.";
+        choices.append(button("Ausspielen", () => resolve(), true), guardAction);
         actions.append(choices);
         renderItemActions();
         if (fight.veto) {

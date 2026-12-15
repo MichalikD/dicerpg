@@ -47,3 +47,19 @@ a { color: var(--mint); }
 #campaign-issues { color: var(--gold); }
 .maker-grid [data-clipped] { opacity: .43; outline: 1px solid #db9777; outline-offset: -2px; }
 .maker-grid [data-tile="^"] { background: #ad4b2e; }
+#enemy-profile { margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+#profile-stats { color: var(--muted); margin-top: 4px; }
+#profile-actions { margin: 10px 0 0; }
+#profile-actions dt { margin-top: 6px; font-weight: 650; }
+#profile-actions dd { margin-left: 0; color: var(--muted); }
+#chest-editor {
+  width: min(440px, calc(100vw - 32px)); padding: 18px;
+  color: var(--cream); background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+#chest-editor::backdrop { background: #101612a6; }
+#chest-form { display: grid; gap: 8px; }
+#loot-detail { color: var(--muted); font-size: .88rem; }
+#loot-mode, #loot-content {
+  width: 100%; padding: 6px; font: inherit; color: var(--cream);
+  background: #222b25; border: 1px solid var(--line); border-radius: 6px;
+}

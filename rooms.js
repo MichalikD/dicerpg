@@ -4,7 +4,43 @@ const RoomFiles = (() => {
   const storageKey = "dicerpg.mapmaker.v1";
   const tiles = { "#": "Wand", ".": "Boden", "~": "Wasser", "^": "Glut", m: "Mooswand", o: "Säule" };
   const cellKey = ({ x, y }) => `${x},${y}`;
-  const itemTypes = { potion: "Heiltrank", bomb: "Glutbombe", salt: "Löschsalz" };
+  const lootPools = { items: "Verbrauchsitems", abilities: "W6-Fähigkeiten", mixed: "Items und Fähigkeiten" };
+
+  function readLoot(loot) {
+    if (loot?.mode === "random" && Object.hasOwn(lootPools, loot.pool)) return { mode: "random", pool: loot.pool };
+    if (loot?.mode === "fixed") {
+      const catalog = loot.kind === "item" ? Rules.items : loot.kind === "ability" ? Rules.abilities : {};
+      if (Object.hasOwn(catalog, loot.id)) return { mode: "fixed", kind: loot.kind, id: loot.id };
+    }
+    throw new Error("Die Truhe enthält eine unbekannte Beute oder einen unbekannten Beutepool.");
+  }
+
+  function lootName({ kind, id }) {
+    return (kind === "item" ? Rules.items : Rules.abilities)[id].name;
+  }
+
+  function chestLabel(chest) {
+    if (!chest.loot) return `${Rules.items[chest.item ?? "potion"].name} · möglicher Fähigkeitsbonus`;
+    return chest.loot.mode === "fixed" ? lootName(chest.loot) : `Zufällig · ${lootPools[chest.loot.pool]}`;
+  }
+
+  function chestContents(chest, random, canCollect) {
+    if (chest.loot?.mode === "fixed") return [chest.loot];
+    if (chest.loot?.mode === "random") {
+      const candidates = [];
+      if (chest.loot.pool !== "abilities") {
+        for (const id of Object.keys(Rules.items)) candidates.push({ kind: "item", id });
+      }
+      if (chest.loot.pool !== "items") {
+        for (const id of Object.keys(Rules.abilities).filter(canCollect)) candidates.push({ kind: "ability", id });
+      }
+      return candidates.length ? [candidates[Math.floor(random() * candidates.length)]] : [{ kind: "gold", amount: 2 }];
+    }
+    const loot = chest.type === "chest" ? [{ kind: "item", id: chest.item ?? "potion" }] : [];
+    const bonusPool = ["feint", "heal", "shield"];
+    const bonus = chest.rewards ?? (random() < .35 ? [bonusPool[Math.floor(random() * bonusPool.length)]] : []);
+    return [...loot, ...bonus.map(id => ({ kind: "ability", id }))];
+  }
 
   const widthLimit = 48;
   const heightLimit = 36;
@@ -113,7 +149,10 @@ const RoomFiles = (() => {
     const objects = value.objects.map(object => {
       const cell = position(object);
       if (object.type === "exit") return { ...cell, type: "exit" };
-      if (object.type === "chest" && Object.hasOwn(itemTypes, object.item)) return { ...cell, type: "chest", item: object.item };
+      if (object.type === "chest") {
+        if (Object.hasOwn(object, "loot")) return { ...cell, type: "chest", loot: readLoot(object.loot) };
+        if (Object.hasOwn(Rules.items, object.item)) return { ...cell, type: "chest", item: object.item };
+      }
       if (object.type === "enemy" && Object.hasOwn(Ruin.enemies, object.kind)) return { ...cell, type: "enemy", kind: object.kind, required: object.required === true };
       throw new Error("Ein Objekt oder Gegner ist unbekannt.");
     });
@@ -196,11 +235,11 @@ const RoomFiles = (() => {
   }
 
   function decode(value) {
-    if (value?.version !== 1 && value?.version !== 2) throw new Error("Diese Dateiversion wird nicht unterstützt.");
+    if (![1, 2, 3].includes(value?.version)) throw new Error("Diese Dateiversion wird nicht unterstützt.");
     if (value.type === "room") return { rooms: [readRoom(value.room)], name: "", links: [] };
     if (value.type === "campaign" && Array.isArray(value.rooms) && value.rooms.length >= 1 && value.rooms.length <= 30) {
       const rooms = value.rooms.map(readRoom);
-      const links = value.version === 2 ? value.links : [];
+      const links = value.version >= 2 ? value.links : [];
       if (!Array.isArray(links) || links.length > 5000) throw new Error("Die Ausgangsverbindungen sind ungültig.");
       const roomIndex = i => Number.isInteger(i) && i >= 0 && i < rooms.length;
       const seen = new Set();
@@ -219,5 +258,5 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, itemTypes, widthLimit, heightLimit, load, save, blank, readRoom, problems, playable, campaignExit, campaignIssues, decode };
+  return { tiles, lootPools, lootName, chestLabel, chestContents, widthLimit, heightLimit, load, save, blank, readRoom, problems, playable, campaignExit, campaignIssues, decode };
 })();

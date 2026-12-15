@@ -11,7 +11,8 @@ const grid = byId("grid");
 
 const requestedRoom = new URLSearchParams(location.search).get("room");
 let active;
-let brush = { type: "tile", value: ".", label: "Boden" };
+let brush = { type: "inspect", value: "" };
+let editedChest;
 let activeCell = 0;
 
 function control(text, action) {
@@ -109,6 +110,16 @@ function paint(x, y, index) {
   const onCell = point => point?.x === x && point?.y === y;
   const point = { x, y };
   const existing = room.objects.find(onCell);
+  if (brush.type === "inspect") {
+    if (existing?.type === "chest") openChestEditor(point, index, existing);
+    else showEnemyProfile(existing?.type === "enemy" ? existing.kind : null);
+    return;
+  }
+  if (brush.type === "chest") {
+    if (Ruin.walkable(room, x, y)) openChestEditor(point, index, existing?.type === "chest" ? existing : null);
+    else statusLine.textContent = "Platziere die Truhe auf begehbarem Boden.";
+    return;
+  }
   if (brush.type === "required" && existing?.type !== "enemy") {
     statusLine.textContent = "Wähle ein Feld mit einem Gegner.";
     return;
@@ -129,7 +140,6 @@ function paint(x, y, index) {
     if (onCell(room.start)) room.start = null;
     if (brush.type === "start") room.start = point;
     else if (brush.type === "exit") room.objects.push({ ...point, type: "exit" });
-    else if (brush.type === "chest") room.objects.push({ ...point, type: "chest", item: brush.value });
     else if (brush.type === "enemy") room.objects.push({ ...point, type: "enemy", kind: brush.value, required: byId("required-enemy").checked });
   }
   let campaignChanged = pruneLinks();
@@ -156,7 +166,7 @@ function renderGrid() {
     const placed = room.objects.find(object => object.x === x && object.y === y);
     const start = room.start?.x === x && room.start?.y === y;
     const mark = start ? ["●", "Start"] : placed?.type === "enemy" ? [placed.required ? "⚑" : "⚔", Ruin.enemies[placed.kind].name + (placed.required ? " · Pflichtgegner" : "")]
-      : placed?.type === "chest" ? ["▣", `Truhe · ${RoomFiles.itemTypes[placed.item]}`]
+      : placed?.type === "chest" ? ["▣", `Truhe · ${RoomFiles.chestLabel(placed)}`]
         : placed?.type === "exit" ? ["⇥", "Ausgang"] : ["", ""];
     const index = y * width + x;
     const cell = control(mark[0], () => paint(x, y, index));
@@ -184,7 +194,8 @@ grid.addEventListener("keydown", event => {
 
 function addBrush(parent, type, value, label) {
   const button = control(label, () => {
-    brush = { type, value, label };
+    brush = { type, value };
+    showEnemyProfile(type === "enemy" ? value : null);
     document.querySelectorAll(".maker-tools [aria-pressed]").forEach(node => {
       node.setAttribute("aria-pressed", String(node === button));
     });
@@ -192,13 +203,103 @@ function addBrush(parent, type, value, label) {
   button.setAttribute("aria-pressed", String(brush.type === type && brush.value === value));
   byId(parent).append(button);
 }
+addBrush("objects", "inspect", "", "Ansehen / bearbeiten");
 Object.entries(RoomFiles.tiles).forEach(([value, name]) => addBrush("tiles", "tile", value, name));
 addBrush("objects", "start", "", "Startpunkt");
 addBrush("objects", "exit", "", "Ausgang");
-Object.entries(RoomFiles.itemTypes).forEach(([value, name]) => addBrush("objects", "chest", value, `Truhe · ${name}`));
+addBrush("objects", "chest", "", "Truhe");
 Object.entries(Ruin.enemies).forEach(([value, enemy]) => addBrush("objects", "enemy", value, enemy.name));
 addBrush("objects", "required", "", "Pflichtgegner umschalten");
 addBrush("objects", "clear", "", "Platzierung löschen");
+
+function showEnemyProfile(kind) {
+  const panel = byId("enemy-profile");
+  const enemy = Ruin.enemies[kind];
+  panel.hidden = !enemy;
+  if (!enemy) return;
+  byId("profile-name").textContent = enemy.name;
+  byId("profile-stats").textContent = `${enemy.health} LP · Initiative ${enemy.initiative} · ${enemy.gold} Gold`;
+  byId("profile-actions").replaceChildren(...Rules.enemyActions(enemy).flatMap(action => {
+    const name = document.createElement("dt");
+    name.textContent = action.name;
+    const detail = document.createElement("dd");
+    detail.textContent = action.detail;
+    return [name, detail];
+  }));
+}
+
+const chestEditor = byId("chest-editor");
+const lootMode = byId("loot-mode");
+const lootContent = byId("loot-content");
+
+function openChestEditor(point, index, chest) {
+  editedChest = { point, index, chest, entry: active };
+  lootMode.querySelector('[value="legacy"]')?.remove();
+  if (chest && !chest.loot) lootMode.add(new Option("Bisherige Beute", "legacy"));
+  lootMode.value = chest?.loot?.mode ?? (chest ? "legacy" : "fixed");
+  renderLootChoices();
+  if (chest?.loot?.mode === "fixed") lootContent.value = `${chest.loot.kind}:${chest.loot.id}`;
+  if (chest?.loot?.mode === "random") lootContent.value = chest.loot.pool;
+  updateLootDetail();
+  chestEditor.showModal();
+}
+
+function renderLootChoices() {
+  lootContent.replaceChildren();
+  lootContent.disabled = lootMode.value === "legacy";
+  if (lootMode.value === "legacy") {
+    lootContent.add(new Option(RoomFiles.chestLabel(editedChest.chest), ""));
+  } else if (lootMode.value === "random") {
+    Object.entries(RoomFiles.lootPools).forEach(([id, name]) => lootContent.add(new Option(name, id)));
+  } else {
+    for (const [kind, name, catalog] of [["item", "Verbrauchsitems", Rules.items], ["ability", "W6-Fähigkeiten", Rules.abilities]]) {
+      const group = document.createElement("optgroup");
+      group.label = name;
+      for (const [id, entry] of Object.entries(catalog)) group.append(new Option(entry.name, `${kind}:${id}`));
+      lootContent.append(group);
+    }
+    if (editedChest.chest?.item) lootContent.value = `item:${editedChest.chest.item}`;
+  }
+  byId("loot-content-label").textContent = lootMode.value === "random" ? "Beutepool" : "Inhalt";
+  updateLootDetail();
+}
+
+function updateLootDetail() {
+  const [kind, id] = lootContent.value.split(":");
+  byId("loot-detail").textContent = lootMode.value === "legacy"
+    ? "Der Gegenstand ist fest. Der Run-Seed bestimmt, ob mit 35 % Chance eine Fähigkeit dazukommt."
+    : lootMode.value === "random" ? "Der Run-Seed zieht einen Fund aus diesem Pool."
+      : kind === "item" ? Rules.items[id]?.summary ?? "" : Rules.abilities[id]?.detail ?? "";
+}
+
+lootMode.addEventListener("change", renderLootChoices);
+lootContent.addEventListener("change", updateLootDetail);
+byId("chest-cancel").addEventListener("click", () => chestEditor.close());
+byId("chest-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const { point, index, chest, entry } = editedChest;
+  if (entry !== active) return;
+  const [kind, id] = lootContent.value.split(":");
+  const replacement = lootMode.value === "legacy" ? chest : {
+    ...point, type: "chest", loot: lootMode.value === "fixed" ? { mode: "fixed", kind, id } : { mode: "random", pool: lootContent.value },
+  };
+  if (replacement !== chest) {
+    const same = object => object?.x === point.x && object?.y === point.y;
+    const room = active.room;
+    const replacedExit = room.objects.some(object => same(object) && object.type === "exit");
+    room.objects = room.objects.filter(object => !same(object));
+    if (same(room.start)) room.start = null;
+    room.objects.push(replacement);
+    const pruned = pruneLinks();
+    persist([active], pruned);
+    renderGrid();
+    showResize();
+    if (pruned || replacedExit) renderOrder();
+    else validate();
+  }
+  chestEditor.close();
+  focusCell(index);
+});
 
 function renderRoomList() {
   roomSelect.replaceChildren(...data.rooms.map(entry => new Option(entry.room.name || "Unbenannter Raum", entry.id)));
@@ -293,6 +394,7 @@ function renderOrder() {
 
 function render() {
   activeCell = 0;
+  showEnemyProfile(brush.type === "enemy" ? brush.value : null);
   renderRoomList();
   roomName.value = active.room.name;
   updateRoomDimensions();
@@ -303,7 +405,9 @@ function render() {
 }
 
 function exportFile(value, filename) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 2, ...value }, null, 2)], { type: "application/json" }));
+  const rooms = value.type === "campaign" ? value.rooms : [value.room];
+  const version = rooms.some(room => room.objects.some(object => object.loot)) ? 3 : 2;
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ version, ...value }, null, 2)], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
