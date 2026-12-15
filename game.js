@@ -49,7 +49,7 @@ const classes = [
   { name: "Brandwirker", faces: ["fire", "fire", "fire", "blade", "shield", "heal"],
     summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
 ];
-const shop = { copy: 4, extra: ["bomb", "blade", "fire", "shield", "heal", "frost", "feint"] };
+const shop = { copy: 4, extra: ["bomb", "salt", "blade", "fire", "shield", "heal", "frost", "feint"] };
 
 function seedCode(values) {
   return values.map(value => String(value).padStart(2, "0")).join("-");
@@ -96,6 +96,8 @@ let campaignRooms;
 let campaignReady;
 let testRoom;
 let nextFloor = null;
+let nextUpgrade = false;
+let cameThroughShop = false;
 let pendingExit = null;
 let visitedFloors = new Map();
 let floor = runLevels[0];
@@ -182,6 +184,8 @@ function reset() {
   visitedFloors = new Map();
   pendingExit = null;
   nextFloor = null;
+  nextUpgrade = false;
+  cameThroughShop = false;
   runSeed = null;
   seedDraft = "";
   deckDraft = null;
@@ -309,7 +313,7 @@ function purchase(id) {
 function usableCombatItems() {
   if (playback || rollReveal || !["ability", "action"].includes(fight?.phase)) return [];
   return Object.keys(inventory).filter(id => inventory[id] &&
-    Rules.canUseItem(id, fight.hero, stats.life, true));
+    Rules.canUseItem(id, fight.hero, stats.life, true, fight.heroBurning));
 }
 
 function renderItemActions() {
@@ -430,6 +434,15 @@ function moveTo(next) {
   const object = level.objects.find(item => item.x === next.x && item.y === next.y && !cleared.has(item));
   notice = "";
   hero = next;
+  if (level.tiles[next.y][next.x] === "^") {
+    health--;
+    notice = "Die heiße Glut kostet dich 1 LP.";
+    if (!health) {
+      journey = "lost";
+      renderAfterAction();
+      return;
+    }
+  }
   if (object?.type === "inscription") notice = object.text;
   if (object?.type === "fork") {
     routeChoices = object.choices;
@@ -468,14 +481,14 @@ function moveTo(next) {
       notice = `Ausgang versiegelt. Besiege zuerst: ${remaining.map(item => item.name).join(", ")}.`;
     } else {
       const inCampaign = runMode === "campaign" && !testRoom;
-      const destination = inCampaign ? RoomFiles.campaignTarget(authored.links, runLevels.length, floorIndex, object)
-        : floorIndex + 1 < runLevels.length ? floorIndex + 1 : null;
-      if (inCampaign && authored.links.some(link => link.from === floorIndex && link.x === object.x && link.y === object.y)) {
-        pendingExit = { destination };
+      const transition = inCampaign ? RoomFiles.campaignExit(authored.links, runLevels.length, floorIndex, object)
+        : { destination: floorIndex + 1 < runLevels.length ? floorIndex + 1 : null, shop: true, upgrade: true };
+      if (transition.custom) {
+        pendingExit = transition;
         journey = "campaign-exit";
         renderAfterAction();
       } else {
-        followExit(destination);
+        followExit(transition);
       }
       return;
     }
@@ -483,18 +496,31 @@ function moveTo(next) {
   render();
 }
 
-function followExit(destination) {
+function followExit({ destination, shop, upgrade }) {
   pendingExit = null;
   nextFloor = destination;
-  if (visitedFloors.has(destination)) {
-    floorIndex = destination;
-    enterLevel();
+  nextUpgrade = upgrade;
+  cameThroughShop = false;
+  if (destination === null) {
+    journey = "finished";
+  } else if (visitedFloors.has(destination) || (!shop && !upgrade)) {
+    enterNextFloor();
     return;
+  } else if (shop) {
+    boughtItems = new Set();
+    shopMessage = "";
+    journey = "shop";
+  } else {
+    journey = "upgrade";
   }
-  boughtItems = new Set();
-  shopMessage = "";
-  journey = destination === null ? "finished" : "shop";
   renderAfterAction();
+}
+
+function enterNextFloor() {
+  floorIndex = nextFloor;
+  nextFloor = null;
+  nextUpgrade = false;
+  enterLevel();
 }
 
 function cancelExit() {
@@ -506,9 +532,7 @@ function cancelExit() {
 function upgrade({ stat, amount, label }) {
   stats[stat] += amount;
   if (stat === "life") health += amount;
-  floorIndex = nextFloor;
-  nextFloor = null;
-  enterLevel();
+  enterNextFloor();
 }
 
 function button(label, handler, primary = false) {
@@ -763,7 +787,7 @@ function animateAction(sequence, frame) {
         const impulse = Math.round(swing * 17);
         const pose = frame.actor === "hero" ? { hero: impulse, enemy: sequence.impact ? Math.ceil(impulse / 3) : 0 }
           : { enemy: -impulse, hero: sequence.impact ? -Math.ceil(impulse / 3) : 0 };
-        Ruin.paintBattle(get("battle-art"), fight.opponent, false, floorIndex > 0, pose);
+        Ruin.paintBattle(get("battle-art"), fight.opponent, false, battleTheme(), pose);
       }
       if (progress === 1) done();
       else requestAnimationFrame(draw);
@@ -878,6 +902,10 @@ function renderAbilityInspector() {
   }
 }
 
+function battleTheme() {
+  return level.tiles.some(row => row.includes("^")) ? "ember" : floorIndex > 0 ? "deep" : "moss";
+}
+
 function render() {
   const phase = playback?.extinguish ? "extinguish" : playback ? "resolving" : rollReveal ? "revealing" : fight?.phase ?? journey;
   const inCombat = ["ability", "action", "revealing", "resolving", "extinguish"].includes(phase);
@@ -901,7 +929,7 @@ function render() {
   const vitalsMount = get(fight ? "battle-vitals" : "explore-vitals");
   if (vitals.parentElement !== vitalsMount) vitalsMount.append(vitals);
   if (fight) {
-    Ruin.paintBattle(get("battle-art"), fight.opponent, !frame && fight.enemy === 0, floorIndex > 0);
+    Ruin.paintBattle(get("battle-art"), fight.opponent, !frame && fight.enemy === 0, battleTheme());
     get("battle-name").textContent = fight.opponent.name;
     get("battle-round").textContent = inCombat ? `Runde ${playback?.round ?? fight.turn}` : phase === "reward" ? "Sieg" : "Niederlage";
   } else {
@@ -948,16 +976,17 @@ function render() {
   const armor = get("armor-status");
   armor.hidden = !(inCombat && displayed.armor);
   armor.textContent = armor.hidden ? "" : `${displayed.armor} Rüstung · ${displayed.armorTurns} ${displayed.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
-  get("charge-status").hidden = !(inCombat && displayed.charged);
+  const charge = get("charge-status");
+  charge.hidden = !(inCombat && displayed.charged);
+  charge.textContent = charge.hidden ? "" : displayed.charged === "breaker" ? "Brechhieb vorbereitet" : "Schwerer Schlag vorbereitet";
   const enemyArmor = get("enemy-armor");
   enemyArmor.hidden = !(inCombat && displayed.enemyArmor);
   enemyArmor.textContent = enemyArmor.hidden ? "" : `${displayed.enemyArmor} Panzer`;
   get("burn-status").hidden = !(inCombat && displayed.enemyBurning);
   get("hero-burn-status").hidden = !(inCombat && displayed.heroBurning);
   battleEffects.hidden = !inCombat;
-  const focus = get("focus-status");
-  focus.hidden = !(inCombat && displayed.focus);
-  focus.textContent = focus.hidden ? "" : `Vorbereitet · nächster Treffer +${displayed.focus}`;
+  get("hero-broken").hidden = !(inCombat && displayed.heroBroken);
+  get("enemy-broken").hidden = !(inCombat && displayed.enemyBroken);
   actions.replaceChildren();
   renderFaces();
   renderAbilityInspector();
@@ -992,9 +1021,11 @@ function render() {
       actions.append(button("Weiter", finishChest, true));
       break;
     case "campaign-exit": {
-      const { destination } = pendingExit;
-      showStep(destination === null ? "Kampagne beenden" : `Ausgang nach ${runLevels[destination].name}`, "");
-      actions.append(button("Weiter", () => followExit(destination), true), button("Zurück", cancelExit));
+      const transition = pendingExit;
+      const { destination, shop, upgrade } = transition;
+      const stops = destination !== null && !visitedFloors.has(destination) ? [shop ? "Händler" : "", upgrade ? "Aufstieg" : ""].filter(Boolean).join(" · ") : "";
+      showStep(destination === null ? "Kampagne beenden" : `Ausgang nach ${runLevels[destination].name}`, stops);
+      actions.append(button("Weiter", () => followExit(transition), true), button("Zurück", cancelExit));
       break;
     }
     case "route":
@@ -1024,11 +1055,11 @@ function render() {
       if (rolling) {
         showStep("Löschwurf", "Der W20 rollt.");
       } else if (!extinguishValue || extinguishReroll) {
-        showStep(extinguishReroll ? "Löschwurf wiederholen" : "Löschwurf", "Ab W20 11 erlischt der Brand.");
+        showStep(extinguishReroll ? "Löschwurf wiederholen" : "Löschwurf", `Ab W20 ${Rules.effects.extinguishAt} erlischt der Brand.`);
         rollControl("w20", "W20 würfeln", ({ w20 }) => commitExtinguish(w20), () => 1 + Math.floor(playerStatusRandom() * 20));
         if (extinguishReroll) actions.append(button("Zum Ergebnis zurück", cancelExtinguishReroll));
       } else {
-        showStep(`Löschwurf: W20 ${extinguishValue}`, extinguishValue >= 11 ? "Brand erlischt beim Übernehmen." : "Der Brand bleibt beim Übernehmen.");
+        showStep(`Löschwurf: W20 ${extinguishValue}`, extinguishValue >= Rules.effects.extinguishAt ? "Brand erlischt beim Übernehmen." : `Beim Übernehmen verlierst du bis zu ${Rules.effects.burnDamage} LP. Der Brand bleibt.`);
         actions.append(button("Ergebnis übernehmen", acceptExtinguish, true));
         if (fight.veto) actions.append(button("Veto: W20 neu", () => {
           playback.extinguishReroll = true;
@@ -1133,9 +1164,14 @@ function render() {
         }
         actions.append(offer);
       }
-      actions.append(button("Weiter zum Abstieg", () => {
-        journey = "upgrade";
-        renderAfterAction();
+      actions.append(button(nextUpgrade ? "Weiter zum Abstieg" : "Weiter zum Raum", () => {
+        if (nextUpgrade) {
+          cameThroughShop = true;
+          journey = "upgrade";
+          renderAfterAction();
+        } else {
+          enterNextFloor();
+        }
       }, true));
       break;
     }
@@ -1241,7 +1277,7 @@ document.addEventListener("keydown", event => {
     else if (get("route-back")) get("route-back").click();
     else if (get("chest-back")) finishChest();
     else if (!get("ability-inspector").hidden) get("close-inspector").click();
-    else if (!fight && journey === "upgrade") {
+    else if (!fight && journey === "upgrade" && cameThroughShop) {
       journey = "shop";
       renderAfterAction();
     } else return;

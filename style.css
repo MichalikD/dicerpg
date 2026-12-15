@@ -305,3 +305,4 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   border-radius: 6px;
   font: inherit;
 }
+#hero-broken, #enemy-broken { color: #e6bcf0; }

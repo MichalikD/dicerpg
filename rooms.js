@@ -2,9 +2,9 @@
 
 const RoomFiles = (() => {
   const storageKey = "dicerpg.mapmaker.v1";
-  const tiles = { "#": "Wand", ".": "Boden", "~": "Wasser", m: "Mooswand", o: "Säule" };
+  const tiles = { "#": "Wand", ".": "Boden", "~": "Wasser", "^": "Glut", m: "Mooswand", o: "Säule" };
   const cellKey = ({ x, y }) => `${x},${y}`;
-  const itemTypes = { potion: "Heiltrank", bomb: "Glutbombe" };
+  const itemTypes = { potion: "Heiltrank", bomb: "Glutbombe", salt: "Löschsalz" };
 
   const widthLimit = 48;
   const heightLimit = 36;
@@ -168,15 +168,17 @@ const RoomFiles = (() => {
     }
   }
 
-  function campaignTarget(links, count, from, exit) {
+  function campaignExit(links, count, from, exit) {
     const link = links.find(link => link.from === from && link.x === exit.x && link.y === exit.y);
-    return link ? link.to : from + 1 < count ? from + 1 : null;
+    const standard = from + 1 < count ? from + 1 : null;
+    const destination = link && link.to !== "next" ? link.to : standard;
+    return { destination, shop: link?.shop ?? true, upgrade: link?.upgrade ?? true, custom: Boolean(link) };
   }
 
   function campaignIssues(rooms, links) {
     if (!rooms.length || rooms.some(room => !room)) return ["Jeder Kampagnenraum braucht einen spielbaren Entwurf."];
     const targets = rooms.map((room, from) => room.objects.filter(object => object.type === "exit")
-      .map(exit => campaignTarget(links, rooms.length, from, exit)));
+      .map(exit => campaignExit(links, rooms.length, from, exit).destination));
     const reachable = new Set([0]);
     for (const from of reachable) {
       for (const to of targets[from]) if (to !== null) reachable.add(to);
@@ -203,7 +205,8 @@ const RoomFiles = (() => {
       const roomIndex = i => Number.isInteger(i) && i >= 0 && i < rooms.length;
       const seen = new Set();
       for (const link of links) {
-        if (!link || !roomIndex(link.from) || (link.to !== null && !roomIndex(link.to)) ||
+        if (!link || !roomIndex(link.from) || (link.to !== null && link.to !== "next" && !roomIndex(link.to)) ||
+          ["shop", "upgrade"].some(key => link[key] !== undefined && typeof link[key] !== "boolean") ||
           !rooms[link.from].objects.some(exit => exit.type === "exit" && exit.x === link.x && exit.y === link.y)) {
           throw new Error("Eine Verbindung verweist auf einen fehlenden Ausgang oder Raum.");
         }
@@ -216,5 +219,5 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, itemTypes, widthLimit, heightLimit, load, save, blank, readRoom, problems, playable, campaignTarget, campaignIssues, decode };
+  return { tiles, itemTypes, widthLimit, heightLimit, load, save, blank, readRoom, problems, playable, campaignExit, campaignIssues, decode };
 })();

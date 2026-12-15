@@ -6,6 +6,7 @@ const Ruin = (() => {
     mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["light", "light", "heavy"] },
     sentinel: { name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["light", "heavy", "wait", "wait"] },
     cinder: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["ember", "ember", "light"] },
+    breaker: { name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["breakPrep", "breakPrep", "light"] },
     shell: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["ward", "ward", "light"] },
   };
 
@@ -219,6 +220,29 @@ const Ruin = (() => {
         { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
       ],
     },
+    {
+      name: "Schlackengrotte",
+      start: { x: 2, y: 2 },
+      tiles: [
+        "##################",
+        "#....o...........#",
+        "#................#",
+        "#.......^^^^.....#",
+        "#....o..^^^^..o..#",
+        "#.......^^^^.....#",
+        "#..^^...^^^^.....#",
+        "#..^^............#",
+        "#...........o....#",
+        "#................#",
+        "##################",
+      ],
+      objects: [
+        { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
+        { type: "inscription", x: 6, y: 5, text: "Jedes Glutfeld kostet 1 LP. Am Rand führt ein sicherer Weg um die Glut." },
+        enemy("breaker", { x: 13, y: 6 }),
+        { type: "chest", x: 15, y: 5, item: "salt", rewards: ["cool"] },
+      ],
+    },
   ];
 
   function createRun(random = () => 0, communityRooms = []) {
@@ -243,6 +267,7 @@ const Ruin = (() => {
   const guardians = {
     moss: { A: "#94ad78", B: "#587449", R: "#ffe59d", C: "#2b3733" },
     stone: { A: "#98a68b", B: "#5e735f", R: "#ff9761", C: "#2b3733" },
+    basalt: { A: "#8e8792", B: "#55505d", R: "#f1ab6b", C: "#36323a" },
     ember: { A: "#c08665", B: "#965742", R: "#ffe19c", C: "#3d302b" },
     deep: { A: "#8ba6a8", B: "#4b6873", R: "#a6f1ed", C: "#29343a" },
   };
@@ -264,7 +289,7 @@ const Ruin = (() => {
   const key = (x, y) => `${x},${y}`;
 
   function walkable(level, x, y) {
-    return [".", "~"].includes(level.tiles[y]?.[x]);
+    return [".", "~", "^"].includes(level.tiles[y]?.[x]);
   }
 
   function visibleTiles(level, hero) {
@@ -344,6 +369,11 @@ const Ruin = (() => {
         box("#33565a", px + 4, py + 4, 9, 9);
         box("#68928a", px + 3 + (variation + time) % 4, py + 5, 5, 1);
         box("#577b75", px + 7, py + 10, 5, 1);
+      } else if (tile === "^") {
+        box("#63372a", px + 1, py + 1, 15, 15);
+        box("#a94929", px + 2, py + 3, 12, 10);
+        box("#df7438", px + 3 + (time + variation) % 4, py + 5, 6, 2);
+        box("#f3b767", px + 8, py + 10, 4, 1);
       } else if (tile === "o") {
         box("#26342e", px + 2, py + 11, 13, 5);
         box("#5c6757", px + 4, py + 3, 8, 11);
@@ -415,10 +445,15 @@ const Ruin = (() => {
     ctx.restore();
   }
 
-  function paintBattle(canvas, opponent, defeated, downstairs, pose = {}) {
+  function paintBattle(canvas, opponent, defeated, theme, pose = {}) {
     const { ctx, box, sprite, ellipse } = drawTools(canvas);
     const { width, height } = canvas;
-    const mood = downstairs ? ["#182a34", "#33454b", "#25393d"] : ["#222e25", "#3b4b37", "#2c392b"];
+    const palettes = {
+      moss: ["#222e25", "#3b4b37", "#2c392b"],
+      deep: ["#182a34", "#33454b", "#25393d"],
+      ember: ["#301b22", "#754131", "#4b2b2b"],
+    };
+    const mood = palettes[theme] ?? palettes.moss;
     const background = ctx.createLinearGradient(0, 0, 0, height);
     background.addColorStop(0, mood[0]);
     background.addColorStop(1, mood[1]);
