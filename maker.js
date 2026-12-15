@@ -132,8 +132,15 @@ function paint(x, y, index) {
     else if (brush.type === "chest") room.objects.push({ ...point, type: "chest", item: brush.value });
     else if (brush.type === "enemy") room.objects.push({ ...point, type: "enemy", kind: brush.value, required: byId("required-enemy").checked });
   }
-  const pruned = pruneLinks();
-  persist([active], pruned);
+  let campaignChanged = pruneLinks();
+  if (brush.type === "exit" && existing?.type !== "exit") {
+    data.order.forEach((id, from) => {
+      if (id !== active.id) return;
+      data.links.push({ from, ...point, to: "next", shop: false, upgrade: false });
+      campaignChanged = true;
+    });
+  }
+  persist([active], campaignChanged);
   renderGrid();
   showResize();
   focusCell(index);
@@ -227,7 +234,7 @@ function renderOrder() {
       if (!remove) indices.splice(newIndex, 0, moved);
       data.order = indices.map(i => data.order[i]);
       data.links = data.links.map(link => ({
-        ...link, from: indices.indexOf(link.from), to: link.to === null ? null : indices.indexOf(link.to),
+        ...link, from: indices.indexOf(link.from), to: typeof link.to === "number" ? indices.indexOf(link.to) : link.to,
       })).filter(link => link.from !== -1 && link.to !== -1);
       persist([], true);
       renderOrder();
@@ -243,22 +250,40 @@ function renderOrder() {
     remove.setAttribute("aria-label", `Raum ${index + 1} aus Kampagne entfernen`);
     item.append(up, down, remove);
     for (const exit of (room?.objects ?? []).filter(object => object.type === "exit")) {
-      const line = document.createElement("label");
+      const line = document.createElement("div");
       line.className = "exit-link";
       line.textContent = `Ausgang ${exit.x + 1}, ${exit.y + 1}`;
       const select = document.createElement("select");
+      select.setAttribute("aria-label", `Ziel für Ausgang ${exit.x + 1}, ${exit.y + 1}`);
       select.append(new Option("Standardfolge", ""), new Option("Kampagne beenden", "end"));
       rooms.forEach((target, i) => select.append(new Option(`${i + 1}. ${target?.name || "Unbenannter Raum"}`, String(i))));
       const matches = link => link.from === index && link.x === exit.x && link.y === exit.y;
       const link = data.links.find(matches);
-      select.value = !link ? "" : link.to === null ? "end" : String(link.to);
-      select.addEventListener("change", () => {
+      select.value = !link || link.to === "next" ? "" : link.to === null ? "end" : String(link.to);
+      const shop = document.createElement("input");
+      const upgrade = document.createElement("input");
+      const options = [[shop, "Händler"], [upgrade, "Aufstieg"]];
+      const saveLink = () => {
         data.links = data.links.filter(existing => !matches(existing));
-        if (select.value !== "") data.links.push({ from: index, x: exit.x, y: exit.y, to: select.value === "end" ? null : Number(select.value) });
+        const to = select.value === "" ? "next" : select.value === "end" ? null : Number(select.value);
+        if (to !== "next" || !shop.checked || !upgrade.checked) {
+          data.links.push({ from: index, x: exit.x, y: exit.y, to, shop: shop.checked, upgrade: upgrade.checked });
+        }
+        options.forEach(([input]) => { input.disabled = to === null || (to === "next" && index === rooms.length - 1); });
         persist([], true);
         validate();
-      });
+      };
+      select.addEventListener("change", saveLink);
       line.append(select);
+      options.forEach(([input, name]) => {
+        input.type = "checkbox";
+        input.checked = (input === shop ? link?.shop : link?.upgrade) ?? true;
+        input.disabled = link?.to === null || (select.value === "" && index === rooms.length - 1);
+        input.addEventListener("change", saveLink);
+        const label = document.createElement("label");
+        label.append(input, name);
+        line.append(label);
+      });
       item.append(line);
     }
     return item;
@@ -317,7 +342,11 @@ byId("campaign-name").addEventListener("input", event => {
 });
 byId("add-room").addEventListener("click", () => {
   if (data.order.length >= 30) return;
+  const from = data.order.length;
   data.order.push(active.id);
+  for (const exit of active.room.objects.filter(object => object.type === "exit")) {
+    data.links.push({ from, x: exit.x, y: exit.y, to: "next", shop: false, upgrade: false });
+  }
   persist([], true);
   renderOrder();
 });

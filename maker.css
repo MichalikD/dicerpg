@@ -46,3 +46,4 @@ a { color: var(--mint); }
 .exit-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
 #campaign-issues { color: var(--gold); }
 .maker-grid [data-clipped] { opacity: .43; outline: 1px solid #db9777; outline-offset: -2px; }
+.maker-grid [data-tile="^"] { background: #ad4b2e; }
