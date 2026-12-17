@@ -37,7 +37,7 @@ const keys = {
 };
 
 const upgrades = [
-  { stat: "initiative", amount: 2, label: "Initiative +2 · Freier Eröffnungszug bei höherem Wert" },
+  { stat: "initiative", amount: 2, label: "Initiative +2 · Bonus auf deinen W20 zu Kampfbeginn" },
   { stat: "damage", amount: 1, label: "Grundschaden +1 · Für jeden eigenen Treffer" },
   { stat: "life", amount: 5, label: "Max. Leben +5 · Mehr LP pro Kampf" },
 ];
@@ -49,6 +49,44 @@ const classes = [
   { name: "Brandwirker", faces: ["fire", "fire", "fire", "blade", "shield", "heal"],
     summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
 ];
+const tutorialKey = "dicerpg.tutorial";
+const tutorialRolls = [{ w6: 1, w20: 13 }, { w6: 2, w20: 17 }, { w6: 1, w20: 17 }];
+const tutorialRoom = {
+  name: "Würfeltraining",
+  start: { x: 2, y: 3 },
+  tiles: [
+    "#############",
+    "#mm##########",
+    "#...........#",
+    "#...........#",
+    "#...........#",
+    "##mm#########",
+    "#############",
+  ],
+  objects: [
+    { type: "chest", x: 3, y: 3, loot: { mode: "fixed", kind: "item", id: "potion" } },
+    Ruin.enemy("mossling", { name: "Übungswächter", health: 13, x: 8, y: 3, guardian: true, attacks: ["wait", "light", "heavy"], gold: 0 }),
+    { type: "exit", x: 11, y: 3 },
+  ],
+};
+
+function loadTutorialProgress() {
+  try {
+    return localStorage.getItem(tutorialKey);
+  } catch {
+    return null;
+  }
+}
+
+function markTutorial(progress) {
+  tutorialProgress = progress;
+  try {
+    localStorage.setItem(tutorialKey, progress);
+  } catch {
+    // The setting also works for the current page.
+  }
+}
+
 const shop = { copy: 4, extra: ["bomb", "salt", "blade", "fire", "shield", "heal", "frost", "feint"] };
 
 function seedCode(values) {
@@ -128,6 +166,13 @@ let cleared = new Set();
 let notice = "";
 let journey = "class";
 let fight = null;
+let queuedEnemies = [];
+let initiativeRoll = null;
+let heroInitiativeRandom;
+let enemyInitiativeRandom;
+let tutorial = false;
+let tutorialProgress = loadTutorialProgress();
+let previousDiceMode = null;
 let lastRoll = null;
 let rollReveal = null;
 let rerollTarget = null;
@@ -138,25 +183,62 @@ let battleLoot = "";
 let playback = null;
 
 const virtualRoll = key => 1 + Math.floor(playerRandom[key]() * Rules.dice[key]);
+const roundRoll = key => (tutorial && tutorialRolls[fight.turn - 1]?.[key]) || virtualRoll(key);
 
 function renderAfterAction() {
   render();
+  if (tutorial && fight?.turn === 2 && get("game").dataset.phase === "action" && !rerollTarget) {
+    get("stage").focus({ preventScroll: true });
+    return;
+  }
   (actions.querySelector(".roll-fields input, .start-class:not(:disabled)") || actions.querySelector(".primary:not(:disabled)") || actions.querySelector("button:not(:disabled)") || get("stage")).focus({ preventScroll: true });
 }
 
 function startFight(opponent) {
   const encounter = `${floorIndex}:${level.name}:${opponent.x},${opponent.y}`;
   playerRandom = { w6: seededRandom(`w6:${encounter}`), w20: seededRandom(`w20:${encounter}`) };
-  enemyRandom = seededRandom(`combat:${encounter}`);
+  enemyRandom = tutorial ? () => 0 : seededRandom(`combat:${encounter}`);
+  heroInitiativeRandom = seededRandom(`initiative:hero:${encounter}`);
+  enemyInitiativeRandom = seededRandom(`initiative:enemy:${encounter}`);
   statusRandom = seededRandom(`status:${encounter}`);
   playerStatusRandom = seededRandom(`player-status:${encounter}`);
   fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent }, enemyRandom);
+  initiativeRoll = { rolling: false, result: null };
   battleLoot = "";
   lastRoll = null;
   rerollTarget = null;
   clearRewardSelection();
 
   renderAfterAction();
+}
+
+async function rollInitiative({ w20 }) {
+  const opening = initiativeRoll;
+  if (!opening || opening.rolling || opening.result || !Rules.validRoll(w20, 20)) return;
+  const enemyRoll = tutorial ? 5 : 1 + Math.floor(enemyInitiativeRandom() * 20);
+  const result = Rules.initiative(fight, w20, enemyRoll);
+  opening.rolling = true;
+  render();
+  if (!reducedMotion.matches) {
+    const virtualHero = realDice("w20").length ? null : w20;
+    await DiceAnimation.playInitiative(get("battle-dice"), virtualHero, enemyRoll,
+      rollDuration(820), () => initiativeRoll === opening);
+    if (initiativeRoll !== opening) return;
+  }
+  opening.rolling = false;
+  opening.result = result;
+  renderAfterAction();
+}
+
+function beginCombat() {
+  if (!initiativeRoll?.result) return;
+  const { heroFirst } = initiativeRoll.result;
+  initiativeRoll = null;
+  if (heroFirst) {
+    renderAfterAction();
+  } else {
+    startPlayback(Rules.enemyOpening(fight, enemyRandom));
+  }
 }
 
 function enterRoom(id, arrival) {
@@ -180,6 +262,11 @@ function enterLevel() {
 }
 
 function reset() {
+  if (tutorial && previousDiceMode !== null) diceMode.value = previousDiceMode;
+  tutorial = false;
+  previousDiceMode = null;
+  initiativeRoll = null;
+  queuedEnemies = [];
   floorIndex = 0;
   visitedFloors = new Map();
   pendingExit = null;
@@ -269,6 +356,17 @@ function updateSeedControls() {
     ? "Eigene W20-Würfe der Reihe nach eingeben. Ein leeres Feld erzeugt beim Start einen Seed."
     : "Gib vier W20-Ergebnisse von 1 bis 20 ein, getrennt durch Bindestriche oder Leerzeichen.";
   for (const control of actions.querySelectorAll(".start-class")) control.disabled = !valid;
+}
+
+function beginTutorial() {
+  previousDiceMode = diceMode.value;
+  diceMode.value = "virtual";
+  tutorial = true;
+  runSeed = "01-01-01-01";
+  runLevels = [{ name: tutorialRoom.name, rooms: { training: tutorialRoom }, entry: "training" }];
+  deck = [...Rules.initialFaces];
+  for (const id of deck) collection[id] = (collection[id] ?? 0) + 1;
+  enterLevel();
 }
 
 function beginRun(selectedClass) {
@@ -426,8 +524,9 @@ function step(direction) {
 function moveTo(next) {
   const distance = Math.abs(hero.x - next.x) + Math.abs(hero.y - next.y);
   if (fight || journey !== "explore" || distance !== 1 || !Ruin.walkable(level, next.x, next.y)) return;
-  const enemy = Ruin.nearbyEnemy(level, next, cleared);
+  const [enemy, ...others] = Ruin.nearbyEnemies(level, next, cleared);
   if (enemy) {
+    queuedEnemies = others;
     startFight(enemy);
     return;
   }
@@ -480,7 +579,7 @@ function moveTo(next) {
       const remaining = level.objects.filter(item => item.guardian && !cleared.has(item));
       notice = `Ausgang versiegelt. Besiege zuerst: ${remaining.map(item => item.name).join(", ")}.`;
     } else {
-      const inCampaign = runMode === "campaign" && !testRoom;
+      const inCampaign = runMode === "campaign" && !testRoom && !tutorial;
       const transition = inCampaign ? RoomFiles.campaignExit(authored.links, runLevels.length, floorIndex, object)
         : { destination: floorIndex + 1 < runLevels.length ? floorIndex + 1 : null, shop: true, upgrade: true };
       if (transition.custom) {
@@ -503,6 +602,7 @@ function followExit({ destination, shop, upgrade }) {
   cameThroughShop = false;
   if (destination === null) {
     journey = "finished";
+    if (tutorial) markTutorial("done");
   } else if (visitedFloors.has(destination) || (!shop && !upgrade)) {
     enterNextFloor();
     return;
@@ -669,7 +769,11 @@ function resolve(itemId = null, guarded = false) {
   if (!result) return;
   if (itemId) inventory[itemId]--;
   rerollTarget = null;
-  playback = { round: result.round, frames: result.frames, reactionIndex: result.reactionIndex, acceptExtinguish: result.acceptExtinguish, index: 0, shown: result.before };
+  startPlayback(result);
+}
+
+function startPlayback(result) {
+  playback = { ...result, index: 0, shown: result.before };
   playCombatFrame(playback);
 }
 
@@ -870,7 +974,8 @@ function leaveBattle(loot = battleLoot) {
   if (loot) notice += ` ${loot}`;
   clearRewardSelection();
   fight = null;
-  renderAfterAction();
+  if (queuedEnemies.length) startFight(queuedEnemies.shift());
+  else renderAfterAction();
 }
 
 function renderAbilityInspector() {
@@ -908,10 +1013,10 @@ function battleTheme() {
 }
 
 function render() {
-  const phase = playback?.extinguish ? "extinguish" : playback ? "resolving" : rollReveal ? "revealing" : fight?.phase ?? journey;
-  const inCombat = ["ability", "action", "revealing", "resolving", "extinguish"].includes(phase);
+  const phase = playback?.extinguish ? "extinguish" : playback ? "resolving" : initiativeRoll ? "initiative" : rollReveal ? "revealing" : fight?.phase ?? journey;
+  const inCombat = ["initiative", "ability", "action", "revealing", "resolving", "extinguish"].includes(phase);
   const game = get("game");
-  get("run-seed").hidden = !runSeed;
+  get("run-seed").hidden = !runSeed || tutorial;
   get("run-seed").textContent = runSeed ? `Run-Seed ${runSeed}` : "";
   get("hero-heal").hidden = true;
   game.dataset.phase = phase;
@@ -932,12 +1037,13 @@ function render() {
   if (fight) {
     Ruin.paintBattle(get("battle-art"), fight.opponent, !frame && fight.enemy === 0, battleTheme());
     get("battle-name").textContent = fight.opponent.name;
-    get("battle-round").textContent = inCombat ? `Runde ${playback?.round ?? fight.turn}` : phase === "reward" ? "Sieg" : "Niederlage";
+    get("battle-round").textContent = initiativeRoll ? "Initiative" : inCombat ? `Runde ${playback?.round ?? fight.turn}` : phase === "reward" ? "Sieg" : "Niederlage";
   } else {
     paintMap();
     get("encounter").textContent = phase === "class" ? "Neuer Lauf" : `Ebene ${floorIndex + 1} · ${level.name}`;
   }
   const cue = get("battle-cue");
+  const comparison = initiativeRoll?.result;
   const value = get("battle-value");
   const rollBadge = get("battle-roll");
   rollBadge.hidden = !frame?.roll || !playback?.rollLanded || (playback.impact && frame.tone !== "burn");
@@ -949,8 +1055,9 @@ function render() {
     playback.impact ? frame.impactText : "",
     playback.impact ? frame.detail : "",
   ].filter(Boolean).join(" · ")
-    : fight?.phase === "ability" && fight.turn === 1 ? `${fight.opponent.name} stellt sich dir entgegen.` : "";
-  get("map-event").classList.toggle("live-turn", Boolean(frame));
+    : comparison ? `Du: ${comparison.heroRoll} + ${stats.initiative} = ${comparison.heroTotal} · ${fight.opponent.name}: ${comparison.enemyRoll} + ${fight.opponent.initiative} = ${comparison.enemyTotal}`
+      : initiativeRoll ? `${fight.opponent.name} stellt sich dir entgegen.` : "";
+  get("map-event").classList.toggle("live-turn", Boolean(frame || comparison));
   value.hidden = !playback?.impact || !frame?.impactText;
   value.textContent = frame?.impactText ?? "";
   value.dataset.target = frame?.target ?? "";
@@ -966,12 +1073,12 @@ function render() {
   get("damage-stat").textContent = `+${stats.damage}`;
   get("gold-stat").textContent = gold;
   get("restart").hidden = phase === "class";
+  get("restart").textContent = tutorial ? "Tutorial verlassen" : "Neu starten";
   get("die-area").hidden = phase === "class";
-  get("edit-deck").hidden = phase !== "explore" && phase !== "shop";
+  get("edit-deck").hidden = tutorial || (phase !== "explore" && phase !== "shop");
   get("controls-help").parentElement.hidden = phase !== "explore";
-  const opening = get("opening");
-  opening.hidden = !inCombat || Boolean(playback) || fight.intent.name !== "Eröffnungszug";
-  diceMode.disabled = ["action", "resolving", "revealing", "extinguish"].includes(phase);
+  diceMode.disabled = tutorial || Boolean(initiativeRoll?.rolling || comparison) ||
+    ["action", "resolving", "revealing", "extinguish"].includes(phase);
   const battleEffects = get("battle-effects");
   battleEffects.textContent = inCombat ? `Veto: ${fight.veto}/1` : "";
   const armor = get("armor-status");
@@ -995,6 +1102,14 @@ function render() {
 
   switch (phase) {
     case "class":
+      if (!tutorialProgress && !testId && !launch.has("play")) {
+        showStep("Zum ersten Mal in der Ruine?", "Lerne Bewegung, Würfel und Abfangen in einem kurzen Übungskampf.");
+        actions.append(button("Tutorial spielen", beginTutorial, true), button("Direkt loslegen", () => {
+          markTutorial("skipped");
+          renderAfterAction();
+        }));
+        break;
+      }
       showStep("Startwürfel wählen", testId ? "Dieser Testraum fehlt oder ist noch nicht spielbar."
         : launch.get("play") === "campaign" && !campaignReady ? "Die Kampagne enthält keinen vollständigen spielbaren Raumablauf." : "");
 
@@ -1005,9 +1120,13 @@ function render() {
         actions.append(start);
       }
       updateSeedControls();
+      actions.append(button("Tutorial spielen", beginTutorial));
       break;
     case "explore":
-      showStep(level.name, notice || "Erkunde die Ruine und suche nach dem Ausgang.");
+      showStep(level.name, notice || (tutorial
+        ? hero.x < 3 ? "Geh mit den Pfeiltasten oder WASD nach rechts zur Truhe."
+          : cleared.has(level.objects[1]) ? "Geh nach rechts zum Ausgang." : "Geh nach rechts zum Wächter. Ein Gegner in deiner Nähe kann einen Kampf auslösen."
+        : "Erkunde die Ruine und suche nach dem Ausgang."));
       break;
     case "chest": {
       showStep(selectedChest.type === "cache" ? "Waffenvorrat" : "Truhe", "");
@@ -1044,6 +1163,20 @@ function render() {
       back.id = "route-back";
       actions.append(back);
       break;
+    case "initiative":
+      if (initiativeRoll.rolling) {
+        showStep("Initiative", "Die Würfel rollen.");
+      } else if (comparison) {
+        const tied = comparison.heroTotal === comparison.enemyTotal;
+        showStep(comparison.heroFirst ? "Du beginnst" : `${fight.opponent.name} beginnt`,
+          tied ? "Bei Gleichstand beginnst du." : "Der höhere Gesamtwert beginnt.");
+        actions.append(button("Weiter zum ersten Zug", beginCombat, true));
+      } else {
+        const manual = realDice("w20").length ? " Würfle deinen W20 und trage das Ergebnis ein." : "";
+        showStep("Wer beginnt?", `Beide würfeln einen W20 und addieren ihren Initiativewert.${manual}`);
+        rollControl("w20", "Initiative würfeln", rollInitiative, () => tutorial ? 12 : 1 + Math.floor(heroInitiativeRandom() * 20));
+      }
+      break;
     case "revealing":
       showStep("Würfel fliegen", "");
       break;
@@ -1074,13 +1207,15 @@ function render() {
       showStep("W6 und W20", diceMode.value === "physical" ? "Wirf beide Würfel und trage beide Zahlen ein."
         : diceMode.value === "mixed" ? "Trage deinen W20 ein. Der virtuelle W6 fällt beim Übernehmen."
         : "Der W6 wählt die Fähigkeit. Der W20 bestimmt ihre Wirkung.");
-      rollControl("both", "W6 und W20 gemeinsam würfeln", commitRound);
+      rollControl("both", "W6 und W20 gemeinsam würfeln", commitRound, roundRoll);
       renderItemActions();
       break;
     case "action": {
       const ability = Rules.abilityFor(fight);
       const { amount, extra } = Rules.preview(fight);
-      showStep(`${ability.name}: ${amount} ${ability.effect}`, [rollText(fight.roll), extra].filter(Boolean).join(" · "));
+      const tip = tutorial && fight.turn === 2 && !rerollTarget
+        ? "Der schwere Schlag ist angekündigt. Wähle Ausspielen für die volle Wirkung oder Abfangen für Schutz ohne Zusatzeffekt." : "";
+      showStep(`${ability.name}: ${amount} ${ability.effect}`, [rollText(fight.roll), extra, tip].filter(Boolean).join(" · "));
       if (rerollTarget) {
         const target = rerollTarget;
         rollControl(target, "Neu würfeln", values => commitVeto(target, values));
@@ -1133,7 +1268,7 @@ function render() {
         choice.title = ability.detail;
         actions.append(choice);
       }
-      if (!choices.length) actions.append(button("Weiter erkunden", () => leaveBattle(), true));
+      if (!choices.length) actions.append(button(queuedEnemies.length ? `Nächster Kampf · ${queuedEnemies[0].name}` : "Weiter erkunden", () => leaveBattle(), true));
       break;
     }
     case "shop": {
@@ -1200,9 +1335,9 @@ function render() {
       for (const choice of upgrades) actions.append(button(choice.label, () => upgrade(choice)));
       break;
     case "finished":
-      const title = testRoom ? "Raumtest abgeschlossen" : runMode === "campaign" ? "Kampagne abgeschlossen" : "Ruine durchquert";
+      const title = tutorial ? "Tutorial abgeschlossen" : testRoom ? "Raumtest abgeschlossen" : runMode === "campaign" ? "Kampagne abgeschlossen" : "Ruine durchquert";
       showStep(title, `Du erreichst den Ausgang mit ${health} LP und ${gold} Gold.`);
-      actions.append(button("Neuer Lauf", reset, true));
+      actions.append(button(tutorial ? "Zum Hauptspiel" : "Neuer Lauf", reset, true));
       break;
   }
 }
@@ -1226,8 +1361,13 @@ diceMode.addEventListener("change", () => {
 function paintMap() {
   const { width, height } = arena.getBoundingClientRect();
   if (!width || !height) return;
-  const viewHeight = Math.min(10 * Ruin.size, Math.max(Ruin.size, Math.floor(level.tiles[0].length * Ruin.size * height / width)));
-  const viewWidth = Math.round(viewHeight * width / height);
+  const aspect = width / height;
+  const sightSpan = 2 * Ruin.sightRadius + 1;
+  const minimumRows = Math.min(sightSpan, level.tiles.length);
+  const minimumCols = Math.min(sightSpan, level.tiles[0].length);
+  const roomRows = Math.min(10, level.tiles[0].length / aspect, level.tiles.length);
+  const viewHeight = Math.ceil(Math.max(minimumRows, minimumCols / aspect, roomRows) * Ruin.size);
+  const viewWidth = Math.max(minimumCols * Ruin.size, Math.round(viewHeight * aspect));
   if (arena.width !== viewWidth) arena.width = viewWidth;
   if (arena.height !== viewHeight) arena.height = viewHeight;
   const camera = (tile, length, viewport) => {
@@ -1305,7 +1445,7 @@ document.addEventListener("keydown", event => {
     step(direction);
     return;
   }
-  if (!fight && journey === "explore" && key === "e") {
+  if (!tutorial && !fight && journey === "explore" && key === "e") {
     openDeck();
     return;
   }
@@ -1320,6 +1460,7 @@ document.addEventListener("keydown", event => {
     controls[index < 0 ? 0 : (index + delta + controls.length) % controls.length].focus();
   } else if (key === "enter" && !event.target.matches("button") && controls.length && (fight || journey !== "explore")) {
     event.preventDefault();
+    if (tutorial && fight?.turn === 2 && get("game").dataset.phase === "action" && !rerollTarget) return;
     const primary = controls.find(control => control.matches("#actions .primary"));
     (primary ?? controls[0]).focus();
   }

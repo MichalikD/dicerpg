@@ -38,7 +38,6 @@ meter::-moz-meter-bar { background: var(--mint); }
 #enemy-hp::-moz-meter-bar { background: #db9777; }
 .step { margin: 16px 0; padding: 13px 0 15px; border-block: 1px solid var(--line); }
 #instruction { font-size: .89rem; color: var(--muted); margin-top: 6px; }
-.intent { color: var(--gold); margin-bottom: 10px; font-size: .84rem; }
 .actions { display: grid; gap: 7px; }
 .actions:not(:empty) { margin-top: 11px; }
 button, .manual input {

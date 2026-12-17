@@ -80,9 +80,21 @@ const DiceAnimation = (() => {
   }
 
   function play(canvas, values, duration, isCurrent, enemy = false) {
-    const dice = Object.entries(values).map(([key, result]) => ({
-      faces: shapes[key], axes: shapes[key][result - 1].axes, hue: key === "w6" ? 43 : 164,
-      scale: key === "w6" ? 25 : 30,
+    const throws = Object.entries(values).map(([key, result]) => ({ key, result, enemy }));
+    return animate(canvas, throws, duration, isCurrent);
+  }
+
+  function playInitiative(canvas, heroRoll, enemyRoll, duration, isCurrent) {
+    const throws = [{ key: "w20", result: enemyRoll, enemy: true }];
+    if (heroRoll !== null) throws.unshift({ key: "w20", result: heroRoll, enemy: false });
+    return animate(canvas, throws, duration, isCurrent, true);
+  }
+
+  function animate(canvas, throws, duration, isCurrent, opposed = false) {
+    const dice = throws.map(({ key, result, enemy }) => ({
+      faces: shapes[key], axes: shapes[key][result - 1].axes,
+      hue: key === "w6" ? 43 : opposed && enemy ? 15 : 164,
+      scale: key === "w6" ? 25 : 30, enemy,
     }));
     const ctx = canvas.getContext("2d");
     const { width, height } = canvas;
@@ -104,9 +116,10 @@ const DiceAnimation = (() => {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         dice.forEach((die, index) => {
-          const landing = width / 2 + (index - (dice.length - 1) / 2) * 114;
-          const launch = enemy ? width + 40 : width * .83 + index * 75;
-          const y = height * (.53 + (1 - travel) * (enemy ? -.38 : .42)) -
+          const landing = opposed ? width / 2 + (die.enemy ? 57 : -57)
+            : width / 2 + (index - (dice.length - 1) / 2) * 114;
+          const launch = die.enemy ? width + 40 : opposed ? -40 : width * .83 + index * 75;
+          const y = height * (.53 + (1 - travel) * (die.enemy ? -.38 : .42)) -
             Math.abs(Math.sin(travel * Math.PI * 2)) * (1 - travel) * 35;
           paintDie(ctx, die, launch + (landing - launch) * travel, y, 1 - travel, die.scale);
         });
@@ -119,5 +132,5 @@ const DiceAnimation = (() => {
     });
   }
 
-  return { play };
+  return { play, playInitiative };
 })();
