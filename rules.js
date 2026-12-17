@@ -5,7 +5,7 @@ const Rules = (() => {
   const initialFaces = ["blade", "fire", "shield", "heal", "blade", "fire"];
   const dice = { w6: 6, w20: 20 };
   const effects = { armorTurns: 2, maxArmor: 6, burnDamage: 2, stagger: 3, extinguishAt: 11 };
-  const guard = { cost: 2, block: 3 };
+  const guard = { cost: 2, block: 2 };
   const abilities = {
     blade: { name: "Klingenhieb", symbol: "⚔", impact: [4, 6, 8], effect: "Schaden",
       trait: "Brechen ab W20 16",
@@ -61,8 +61,10 @@ const Rules = (() => {
   };
   const defaultAttacks = ["light", "heavy", "wait"];
 
-  function chooseIntent(opponent, random) {
-    const choices = opponent.attacks ?? defaultAttacks;
+  function chooseIntent(opponent, random, previous) {
+    const moves = opponent.attacks ?? defaultAttacks;
+    const choices = previous?.wards && moves.some(key => !attacks[key].wards)
+      ? moves.filter(key => !attacks[key].wards) : moves;
     return attacks[choices[Math.floor(random() * choices.length)]];
   }
 
@@ -109,9 +111,7 @@ const Rules = (() => {
       heroBurning: false,
       heroBroken: false,
       enemyBroken: false,
-      intent: stats.initiative > opponent.initiative
-        ? { name: "Eröffnungszug", damage: 0 }
-        : chooseIntent(opponent, random),
+      intent: chooseIntent(opponent, random),
     };
   }
 
@@ -177,7 +177,7 @@ const Rules = (() => {
     if (damage >= fight.enemy) return null;
     if (id === "fire" && w20 >= 7) return "burn";
     if (id === "blade" && w20 >= 16) return "break";
-    if (id === "frost" && w20 >= 16 && fight.intent.name !== "Eröffnungszug") return "freeze";
+    if (id === "frost" && w20 >= 16) return "freeze";
     return null;
   }
 
@@ -256,6 +256,38 @@ const Rules = (() => {
     frames.push(frame(fight, name, null, target, `−${damage} LP`, "burn"));
   }
 
+  function initiative(fight, heroRoll, enemyRoll) {
+    const heroTotal = heroRoll + fight.stats.initiative;
+    const enemyTotal = enemyRoll + fight.opponent.initiative;
+    return { heroRoll, enemyRoll, heroTotal, enemyTotal, heroFirst: heroTotal >= enemyTotal };
+  }
+
+  function advanceIntent(fight, random) {
+    fight.intent = fight.charged ? attacks[fight.charged] : chooseIntent(fight.opponent, random, fight.intent);
+  }
+
+  function performEnemyAction(fight, random, guarded) {
+    const { intent } = fight;
+    const attackedHero = intent.damage > 0;
+    const enemyRoll = attackedHero ? 1 + Math.floor(random() * dice.w20) : null;
+    const previousHealth = fight.hero;
+    const response = enemyTurn(fight, enemyRoll, guarded);
+    fight.charged = intent.prepares ?? null;
+    if (intent.wards) fight.enemyArmor = 3;
+    const move = intent.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${intent.name} ein`;
+    const detail = intent.prepares ? `${attacks[intent.prepares].name} vorbereitet` : intent.wards ? "3 Panzer" : response.detail;
+    return frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
+      previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail);
+  }
+
+  function enemyOpening(fight, random) {
+    const before = frame(fight);
+    const action = performEnemyAction(fight, random, false);
+    if (!fight.hero) fight.phase = "lost";
+    else advanceIntent(fight, random);
+    return { round: fight.turn, before, frames: [action], reactionIndex: null };
+  }
+
   function resolve(fight, random = Math.random, itemId = null, guarded = false, statusRandom = random) {
     if (fight.phase !== "action" && !(itemId && fight.phase === "ability")) return null;
     if (itemId && (guarded || !canUseItem(itemId, fight.hero, fight.stats.life, true, fight.heroBurning))) return null;
@@ -300,30 +332,17 @@ const Rules = (() => {
       damageAction ? "enemy" : "hero", impactText, damageAction ? "damage" : "support", null, abilityDetail)];
 
     function enemyResponse() {
-      const opening = fight.intent.name === "Eröffnungszug";
-      const reactionIndex = fight.hero && fight.enemy && !opening ? frames.length : null;
+      const reactionIndex = fight.hero && fight.enemy ? frames.length : null;
       if (reactionIndex !== null) {
         if (frozen) {
           advanceArmor(fight);
           frames.push(frame(fight, "Eingefroren · Gegner setzt aus", null, "enemy", "Frost", "frost"));
         } else {
-          const { intent } = fight;
-          const attackedHero = intent.damage > 0;
-          const enemyRoll = attackedHero ? 1 + Math.floor(random() * dice.w20) : null;
-          const previousHealth = fight.hero;
-          const response = enemyTurn(fight, enemyRoll, guarded);
-          fight.charged = intent.prepares ?? null;
-          if (intent.wards) fight.enemyArmor = 3;
-          const move = intent.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${intent.name} ein`;
-          const detail = intent.prepares ? `${attacks[intent.prepares].name} vorbereitet` : intent.wards ? "3 Panzer" : response.detail;
-          frames.push(frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
-            previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail));
+          frames.push(performEnemyAction(fight, random, guarded));
         }
         if (fight.hero && fight.enemy && fight.enemyBurning) {
           resolveBurn(fight, "enemy", 1 + Math.floor(statusRandom() * dice.w20), frames, true);
         }
-      } else if (opening) {
-        advanceArmor(fight);
       }
 
       if (!fight.enemy) {
@@ -334,7 +353,7 @@ const Rules = (() => {
         fight.turn++;
         fight.phase = "ability";
         fight.roll = null;
-        fight.intent = fight.charged ? attacks[fight.charged] : chooseIntent(fight.opponent, random);
+        advanceIntent(fight, random);
       }
       return reactionIndex;
     }
@@ -354,5 +373,5 @@ const Rules = (() => {
   }
 
   return { baseStats, initialFaces, dice, guard, effects, abilities, beginFight, validRoll, commitRoll,
-    reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, items, canUseItem, potionRecovery, rollTier };
+    reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, initiative, enemyOpening, items, canUseItem, potionRecovery, rollTier };
 })();

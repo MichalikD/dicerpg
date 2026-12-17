@@ -95,18 +95,22 @@ const RoomFiles = (() => {
   function save({ entries, campaign, activeId }) {
     return transaction(data => {
       const changes = [];
+      const deleted = new Set(data.deletedRooms ?? []);
       for (const entry of entries) {
         const index = data.rooms.findIndex(room => room.id === entry.id);
         const existing = data.rooms[index];
-        const conflict = existing && (existing.revision ?? 0) !== (entry.revision ?? 0);
+        const removed = deleted.has(entry.id);
+        const conflict = removed || (existing && (existing.revision ?? 0) !== (entry.revision ?? 0));
+        const suffix = removed ? " (Kopie nach Löschen)" : " (Tab-Konflikt)";
         const saved = { id: conflict ? crypto.randomUUID() : entry.id, revision: conflict ? 1 : (entry.revision ?? 0) + 1,
-          room: conflict ? { ...entry.room, name: `${entry.room.name.slice(0, 40)} (Tab-Konflikt)` } : entry.room };
+          room: conflict ? { ...entry.room, name: entry.room.name.slice(0, 60 - suffix.length) + suffix } : entry.room };
         if (conflict || !existing) data.rooms.push(saved);
         else data.rooms[index] = saved;
-        changes.push({ original: entry.id, saved, conflict: conflict ? existing : null });
+        changes.push({ original: entry.id, saved, conflict: Boolean(conflict), existing: conflict ? existing : null, removed });
         if (activeId === entry.id) activeId = saved.id;
       }
-      const campaignConflict = campaign && (campaign.revision ?? 0) !== (data.campaignRevision ?? 0);
+      const campaignConflict = campaign && ((campaign.revision ?? 0) !== (data.campaignRevision ?? 0) ||
+        campaign.order.some(id => deleted.has(id)));
       if (campaign && !campaignConflict) {
         const replacements = new Map(changes.map(change => [change.original, change.saved.id]));
         data.order = campaign.order.map(id => replacements.get(id) ?? id);
@@ -114,8 +118,22 @@ const RoomFiles = (() => {
         data.campaignName = campaign.name;
         data.campaignRevision = (data.campaignRevision ?? 0) + 1;
       }
-      data.activeId = activeId;
-      return { changes, rooms: data.rooms, campaignConflict, campaignRevision: data.campaignRevision ?? 0 };
+      data.activeId = deleted.has(activeId) ? data.rooms[0]?.id ?? null : activeId;
+      return { changes, rooms: data.rooms, deletedRooms: [...deleted], campaignConflict, campaignRevision: data.campaignRevision ?? 0 };
+    });
+  }
+
+  function deleteRoom(id, revision) {
+    return transaction(data => {
+      const entry = data.rooms.find(room => room.id === id);
+      if (data.order.includes(id)) return { status: "used", data };
+      if (entry && (entry.revision ?? 0) !== (revision ?? 0)) return { status: "changed", data };
+      if (entry) {
+        data.rooms = data.rooms.filter(room => room.id !== id);
+        data.deletedRooms = [...(data.deletedRooms ?? []), id];
+      }
+      if (data.activeId === id) data.activeId = data.rooms[0]?.id ?? null;
+      return { status: "deleted", data };
     });
   }
 
@@ -258,5 +276,5 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, lootPools, lootName, chestLabel, chestContents, widthLimit, heightLimit, load, save, blank, readRoom, problems, playable, campaignExit, campaignIssues, decode };
+  return { tiles, lootPools, lootName, chestLabel, chestContents, widthLimit, heightLimit, load, save, deleteRoom, blank, readRoom, problems, playable, campaignExit, campaignIssues, decode };
 })();

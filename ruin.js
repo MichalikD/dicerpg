@@ -2,12 +2,13 @@
 
 const Ruin = (() => {
   const size = 16;
+  const sightRadius = 4;
   const enemies = {
-    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["light", "light", "heavy"] },
+    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["light", "light", "heavy", "wait"] },
     sentinel: { name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["light", "heavy", "wait", "wait"] },
-    cinder: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["ember", "ember", "light"] },
-    breaker: { name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["breakPrep", "breakPrep", "light"] },
-    shell: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["ward", "ward", "light"] },
+    cinder: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["ember", "ember", "light", "wait"] },
+    breaker: { name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["breakPrep", "light", "light", "heavy"] },
+    shell: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["light", "light", "heavy", "ward"] },
   };
 
   function enemy(kind, fields) {
@@ -297,7 +298,7 @@ const Ruin = (() => {
     level.tiles.forEach((row, y) => [...row].forEach((_, x) => {
       const dx = x - hero.x;
       const dy = y - hero.y;
-      if (Math.abs(dx) + Math.abs(dy) > 6) return;
+      if (Math.abs(dx) + Math.abs(dy) > sightRadius) return;
       const length = Math.max(Math.abs(dx), Math.abs(dy));
       for (let step = 1; step < length; step++) {
         const col = hero.x + Math.round(dx * step / length);
@@ -309,12 +310,13 @@ const Ruin = (() => {
     return lit;
   }
 
-  function nearbyEnemy(level, position, cleared) {
+  function nearbyEnemies(level, position, cleared) {
     const visible = visibleTiles(level, position);
-    return level.objects.find(object =>
+    const distance = object => Math.abs(object.x - position.x) + Math.abs(object.y - position.y);
+    return level.objects.filter(object =>
       object.type === "enemy" && !cleared.has(object) &&
-      Math.abs(object.x - position.x) + Math.abs(object.y - position.y) <= 2 &&
-      visible.has(key(object.x, object.y)));
+      distance(object) <= 2 && visible.has(key(object.x, object.y)))
+      .sort((a, b) => distance(a) - distance(b));
   }
 
   function drawTools(canvas) {
@@ -472,5 +474,5 @@ const Ruin = (() => {
     if (!defeated) sprite(enemyPixels, guardians[opponent.hue], 242 + (pose.enemy ?? 0), 42, 6);
   }
 
-  return { size, enemies, enemy, createRun, walkable, visibleTiles, nearbyEnemy, paint, paintBattle };
+  return { size, sightRadius, enemies, enemy, createRun, walkable, visibleTiles, nearbyEnemies, paint, paintBattle };
 })();

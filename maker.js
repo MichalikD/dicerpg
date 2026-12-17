@@ -33,17 +33,22 @@ function persist(entries = [], campaignChanged = false) {
       } : null;
       const result = await RoomFiles.save({ entries: structuredClone(entries), campaign, activeId: selected.id });
       let conflict = false;
+      let removedConflict = false;
       result.changes.forEach((change, index) => {
         const entry = entries[index];
         entry.revision = change.saved.revision;
         if (change.conflict) {
           entry.id = change.saved.id;
           entry.room.name = change.saved.room.name;
-          data.rooms.push(change.conflict);
+          if (change.existing) data.rooms.push(change.existing);
           if (active === entry) roomName.value = entry.room.name;
           conflict = true;
+          removedConflict ||= change.removed;
         }
       });
+      const deleted = new Set(result.deletedRooms);
+      const hasDeleted = data.rooms.some(entry => deleted.has(entry.id));
+      data.rooms = data.rooms.filter(entry => !deleted.has(entry.id));
       const merged = result.rooms.filter(entry => !data.rooms.some(local => local.id === entry.id));
       data.rooms.push(...merged);
       if (campaign && !result.campaignConflict) {
@@ -53,13 +58,18 @@ function persist(entries = [], campaignChanged = false) {
           data.order = data.order.map(id => replacements.get(id) ?? id);
         }
       }
-      if (conflict || merged.length) {
+      if (deleted.has(active.id)) {
+        active = data.rooms[0] ?? addRoom(RoomFiles.blank());
+        history.replaceState(null, "", "maker.html");
+        render();
+      } else if (conflict || merged.length || hasDeleted) {
         renderRoomList();
         renderOrder();
       }
       if (conflict) {
         history.replaceState(null, "", "maker.html");
-        conflictNotice = "Speicherkonflikt: Beide Raumfassungen sind gespeichert. Deine Änderung steht als Tab-Konflikt in der Raumliste.";
+        conflictNotice = removedConflict ? "Der Raum wurde in einem anderen Tab gelöscht. Deine Änderungen sind als neuer Entwurf gespeichert."
+          : "Speicherkonflikt: Beide Raumfassungen sind gespeichert. Deine Änderung steht als Tab-Konflikt in der Raumliste.";
         statusLine.textContent = conflictNotice;
       } else if (result.campaignConflict) {
         statusLine.textContent = "Die Kampagne wurde in einem anderen Tab geändert. Exportiere deine Fassung als JSON, bevor du neu lädst.";
@@ -323,6 +333,55 @@ function pruneLinks() {
   return changed;
 }
 
+function roomReferences(id) {
+  const positions = data.order.flatMap((roomId, index) => roomId === id ? [index] : []);
+  if (!positions.length) return "";
+  const rooms = campaignRooms();
+  const incoming = rooms.flatMap((room, from) => (room?.objects ?? []).filter(exit => exit.type === "exit")
+    .filter(exit => positions.includes(RoomFiles.campaignExit(data.links, rooms.length, from, exit).destination))
+    .map(exit => `${room.name} (${exit.x + 1}, ${exit.y + 1})`));
+  return `Der Raum steht an Position ${positions.map(index => index + 1).join(", ")} der Kampagne.` +
+    (incoming.length ? ` Ausgänge dorthin: ${incoming.join("; ")}.` : "") +
+    " Passe die Ausgänge an und entferne den Raum aus der Kampagne, bevor du ihn löschst.";
+}
+
+async function deleteActiveRoom() {
+  const entry = active;
+  const references = roomReferences(entry.id);
+  if (references) {
+    statusLine.textContent = references;
+    return;
+  }
+  if (!confirm(`„${entry.room.name || "Unbenannter Raum"}“ dauerhaft löschen?`)) return;
+
+  const main = document.querySelector("main");
+  main.inert = true;
+  try {
+    await saves;
+    if (active !== entry) return;
+    const { status, data: latest } = await RoomFiles.deleteRoom(entry.id, entry.revision);
+    if (status === "used") {
+      statusLine.textContent = "Der Raum wird in der Kampagne eines anderen Tabs verwendet. Lade den Editor neu, um die Verknüpfungen zu sehen.";
+      return;
+    }
+    if (status === "changed") {
+      statusLine.textContent = "Der Raum wurde in einem anderen Tab bearbeitet. Lade den Editor neu und prüfe den aktuellen Entwurf.";
+      return;
+    }
+    data.rooms = latest.rooms;
+    active = data.rooms[0] ?? addRoom(RoomFiles.blank());
+    history.replaceState(null, "", "maker.html");
+    conflictNotice = "";
+    render();
+    statusLine.textContent = "Raum gelöscht.";
+  } catch {
+    statusLine.textContent = "Der Browser konnte den Raum nicht löschen.";
+  } finally {
+    main.inert = false;
+    roomSelect.focus();
+  }
+}
+
 function renderOrder() {
   const field = byId("campaign-order");
   const rooms = campaignRooms();
@@ -330,6 +389,12 @@ function renderOrder() {
     const item = document.createElement("li");
     item.textContent = room?.name || "Unbenannter Raum";
     const change = (newIndex, remove = false) => {
+      const incoming = data.links.filter(link => link.to === index && link.from !== index);
+      if (remove && incoming.length) {
+        const exits = incoming.map(link => `${rooms[link.from]?.name} (${link.x + 1}, ${link.y + 1})`);
+        statusLine.textContent = `Ändere zuerst die Ausgänge, die hierher führen: ${exits.join(", ")}.`;
+        return;
+      }
       const indices = data.order.map((_, i) => i);
       const [moved] = indices.splice(index, 1);
       if (!remove) indices.splice(newIndex, 0, moved);
@@ -436,6 +501,7 @@ byId("new-room").addEventListener("click", () => {
   render();
   roomName.select();
 });
+byId("delete-room").addEventListener("click", deleteActiveRoom);
 byId("export-room").addEventListener("click", () => exportFile({ type: "room", room: active.room }, "dice-rpg-raum.json"));
 byId("test-room").addEventListener("click", async () => {
   if (await saves) location.href = `index.html?test=${encodeURIComponent(active.id)}`;
