@@ -22,6 +22,7 @@
       </div>
       <div class="game-nav">
         <a id="maker-link" href="maker.html">Mapmaker</a>
+        <button id="open-bestiary" class="quiet" type="button">Kompendium</button>
         <button id="restart" class="quiet" type="button" hidden>Neu starten</button>
       </div>
     </header>
@@ -134,6 +135,19 @@
         </div>
       </section>
     </div>
+    <dialog id="bestiary" aria-labelledby="bestiary-title">
+      <h2 id="bestiary-title">Kompendium</h2>
+      <p id="bestiary-empty" hidden>Besiege Gegner über mehrere Runs, um Einträge freizuschalten.</p>
+      <label id="bestiary-label" for="bestiary-enemy">Gegner</label>
+      <select id="bestiary-enemy"></select>
+      <section id="bestiary-entry" aria-live="polite">
+        <h3 id="bestiary-name"></h3>
+        <p id="bestiary-progress"></p>
+        <p id="bestiary-stats"></p>
+        <dl id="bestiary-actions"></dl>
+      </section>
+      <form method="dialog"><button class="quiet">Schließen</button></form>
+    </dialog>
   </main>
 </body>
 </html>

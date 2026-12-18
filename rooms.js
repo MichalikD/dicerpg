@@ -24,15 +24,26 @@ const RoomFiles = (() => {
     return chest.loot.mode === "fixed" ? lootName(chest.loot) : `Zufällig · ${lootPools[chest.loot.pool]}`;
   }
 
-  function chestContents(chest, random, canCollect) {
+  const lootTiers = [
+    { name: "Gewöhnlich", items: ["potion"], abilities: ["blade", "fire", "shield", "heal"] },
+    { name: "Ungewöhnlich", items: ["salt"], abilities: ["feint", "cool", "frost"] },
+    { name: "Selten", items: ["bomb"], abilities: ["iron", "ember", "renew"] },
+  ];
+
+  function lootQuality(w20) {
+    return lootTiers[w20 >= 19 ? 2 : w20 >= 13 ? 1 : 0];
+  }
+
+  function chestContents(chest, random, canCollect, quality) {
     if (chest.loot?.mode === "fixed") return [chest.loot];
     if (chest.loot?.mode === "random") {
       const candidates = [];
+      const tier = quality ?? lootQuality(1 + Math.floor(random() * 20));
       if (chest.loot.pool !== "abilities") {
-        for (const id of Object.keys(Rules.items)) candidates.push({ kind: "item", id });
+        for (const id of tier.items) candidates.push({ kind: "item", id });
       }
       if (chest.loot.pool !== "items") {
-        for (const id of Object.keys(Rules.abilities).filter(canCollect)) candidates.push({ kind: "ability", id });
+        for (const id of tier.abilities.filter(canCollect)) candidates.push({ kind: "ability", id });
       }
       return candidates.length ? [candidates[Math.floor(random() * candidates.length)]] : [{ kind: "gold", amount: 2 }];
     }
@@ -92,6 +103,26 @@ const RoomFiles = (() => {
     return transaction(data => data).catch(() => legacyData());
   }
 
+  function updateBestiary(records, opponent, seen, won) {
+    const id = opponent.profileId;
+    const previous = records[id];
+    const observed = { ...previous?.seen };
+    for (const [move, effects] of Object.entries(seen)) {
+      observed[move] = [...new Set([...(observed[move] ?? []), ...effects])];
+    }
+    const { name, rank, milestones, attacks, health, initiative, gold, power } = opponent;
+    records[id] = { wins: (previous?.wins ?? 0) + Number(won), seen: observed,
+      profile: { name, rank, milestones, attacks, health, initiative, gold, power } };
+    return records[id];
+  }
+
+  function recordEncounter(opponent, seen, won) {
+    return transaction(data => {
+      data.bestiary ??= {};
+      return updateBestiary(data.bestiary, opponent, seen, won);
+    });
+  }
+
   function save({ entries, campaign, activeId }) {
     return transaction(data => {
       const changes = [];
@@ -147,6 +178,31 @@ const RoomFiles = (() => {
     };
   }
 
+  function readEnemyProfile(value) {
+    const name = typeof value?.name === "string" ? value.name.trim() : "";
+    const { id, rank, hue, health, initiative, power, gold, attacks, milestones, rewards } = value ?? {};
+    const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+    if (!name || name.length > 60 || typeof id !== "string" ||
+      !/^custom-[a-f0-9-]{36}$/.test(id) || !Object.hasOwn(Ruin.ranks, rank) || !Object.hasOwn(Ruin.hues, hue) ||
+      !within(health, 1, 200) || !within(initiative, 0, 20) || !within(power, -3, 10) || !within(gold, 0, 50) ||
+      !Array.isArray(attacks) || attacks.length > 40 || new Set(attacks).size < 3 ||
+      !attacks.every(move => Object.hasOwn(Rules.enemyMoves, move)) ||
+      !Array.isArray(milestones) || milestones.length !== 3 ||
+      !milestones.every((count, i) => within(count, i ? milestones[i - 1] + 1 : 1, 200)) ||
+      (rewards !== undefined && (!Array.isArray(rewards) || rewards.length > 3 ||
+        !rewards.every(ability => Object.hasOwn(Rules.abilities, ability))))) {
+      throw new Error("Gib dem Profil einen Namen, mindestens drei Aktionen und drei ansteigende Kompendiumsschwellen.");
+    }
+    return { id, name, rank, hue, health, initiative, power, gold, attacks: [...attacks],
+      milestones: [...milestones], ...(rewards?.length ? { rewards: [...rewards] } : {}) };
+  }
+
+  function readEnemyChoice(choice) {
+    if (choice?.profile) return { profile: readEnemyProfile(choice.profile) };
+    if (Object.hasOwn(Ruin.enemies, choice?.kind)) return { kind: choice.kind };
+    throw new Error("Ein Gegnerprofil ist unbekannt.");
+  }
+
   function readRoom(value) {
     const grid = value?.tiles;
     if (!Array.isArray(grid) || grid.length < 5 || grid.length > heightLimit || typeof grid[0] !== "string" ||
@@ -171,13 +227,23 @@ const RoomFiles = (() => {
         if (Object.hasOwn(object, "loot")) return { ...cell, type: "chest", loot: readLoot(object.loot) };
         if (Object.hasOwn(Rules.items, object.item)) return { ...cell, type: "chest", item: object.item };
       }
-      if (object.type === "enemy" && Object.hasOwn(Ruin.enemies, object.kind)) return { ...cell, type: "enemy", kind: object.kind, required: object.required === true };
+      if (object.type === "enemy") {
+        const placement = { ...cell, type: "enemy", required: object.required === true };
+        if (Array.isArray(object.options)) {
+          if (object.options.length < 2 || object.options.length > 20) throw new Error("Wähle für den Gegnerpool 2–20 Profile.");
+          return { ...placement, options: object.options.map(readEnemyChoice) };
+        }
+        return { ...placement, ...readEnemyChoice(object) };
+      }
       throw new Error("Ein Objekt oder Gegner ist unbekannt.");
     });
     const start = value.start == null ? null : position(value.start);
     const cells = [...(start ? [start] : []), ...objects].map(cellKey);
     if (new Set(cells).size !== cells.length) throw new Error("Start und Objekte dürfen sich kein Feld teilen.");
-    return { name: typeof value.name === "string" ? value.name.trim().slice(0, 60) : "", tiles: [...grid], start, objects };
+    const stage = [1, 2].includes(value.stage) ? value.stage : 0;
+    const theme = ["moss", "deep", "ember"].includes(value.theme) ? value.theme : null;
+    return { name: typeof value.name === "string" ? value.name.trim().slice(0, 60) : "", tiles: [...grid], start, objects,
+      ...(stage ? { stage } : {}), ...(theme ? { theme } : {}) };
   }
 
   function problems(room) {
@@ -216,9 +282,12 @@ const RoomFiles = (() => {
       if (problems(room).length) return null;
       return {
         ...room,
-        objects: room.objects.map(object => object.type === "enemy"
-          ? Ruin.enemy(object.kind, { x: object.x, y: object.y, guardian: object.required })
-          : object),
+        objects: room.objects.map(object => {
+          if (object.type !== "enemy") return object;
+          const { kind, profile } = object.options?.[0] ?? object;
+          return Ruin.enemy(kind, { x: object.x, y: object.y, guardian: object.required,
+            ...(profile ? { profile } : {}), ...(object.options ? { options: object.options } : {}) });
+        }),
       };
     } catch {
       return null;
@@ -253,8 +322,15 @@ const RoomFiles = (() => {
   }
 
   function decode(value) {
-    if (![1, 2, 3].includes(value?.version)) throw new Error("Diese Dateiversion wird nicht unterstützt.");
+    if (![1, 2, 3, 4].includes(value?.version)) throw new Error("Diese Dateiversion wird nicht unterstützt.");
     if (value.type === "room") return { rooms: [readRoom(value.room)], name: "", links: [] };
+    if (value.version === 4 && value.type === "backup" && Array.isArray(value.rooms) && Array.isArray(value.order)
+        && value.order.length <= 30 && value.order.every(index => Number.isInteger(index) && index >= 0 && index < value.rooms.length)) {
+      const rooms = value.rooms.map(readRoom);
+      const links = value.order.length
+        ? decode({ ...value, type: "campaign", rooms: value.order.map(index => rooms[index]) }).links : [];
+      return { rooms, order: value.order, links, name: String(value.name ?? "").trim().slice(0, 60), backup: true };
+    }
     if (value.type === "campaign" && Array.isArray(value.rooms) && value.rooms.length >= 1 && value.rooms.length <= 30) {
       const rooms = value.rooms.map(readRoom);
       const links = value.version >= 2 ? value.links : [];
@@ -276,5 +352,5 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, lootPools, lootName, chestLabel, chestContents, widthLimit, heightLimit, load, save, deleteRoom, blank, readRoom, problems, playable, campaignExit, campaignIssues, decode };
+  return { tiles, lootPools, lootName, chestLabel, chestContents, lootQuality, widthLimit, heightLimit, load, save, recordEncounter, updateBestiary, deleteRoom, blank, readEnemyProfile, readRoom, problems, playable, campaignExit, campaignIssues, decode };
 })();

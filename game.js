@@ -166,6 +166,9 @@ let cleared = new Set();
 let notice = "";
 let journey = "class";
 let fight = null;
+let bestiary = {};
+let encounterNotes = {};
+let encounterRecorded = false;
 let queuedEnemies = [];
 let initiativeRoll = null;
 let heroInitiativeRandom;
@@ -203,6 +206,8 @@ function startFight(opponent) {
   statusRandom = seededRandom(`status:${encounter}`);
   playerStatusRandom = seededRandom(`player-status:${encounter}`);
   fight = Rules.beginFight({ faces: deck, hero: health, stats, opponent }, enemyRandom);
+  encounterNotes = {};
+  encounterRecorded = false;
   initiativeRoll = { rolling: false, result: null };
   battleLoot = "";
   lastRoll = null;
@@ -262,6 +267,7 @@ function enterLevel() {
 }
 
 function reset() {
+  if (fight) finishEncounterRecord(false);
   if (tutorial && previousDiceMode !== null) diceMode.value = previousDiceMode;
   tutorial = false;
   previousDiceMode = null;
@@ -372,8 +378,9 @@ function beginTutorial() {
 function beginRun(selectedClass) {
   runSeed = seedDraft.trim() ? parseSeed(seedDraft) : freshSeed();
   if (!runSeed) return;
-  runLevels = testRoom ? [testRoom] : runMode === "campaign" && campaignReady ? campaignRooms
+  const rooms = testRoom ? [testRoom] : runMode === "campaign" && campaignReady ? campaignRooms
     : Ruin.createRun(seededRandom("layout"), runMode === "mixed" ? ownRooms : []);
+  runLevels = Ruin.pickEnemies(rooms, seededRandom("encounter-layout"));
   deck = [...selectedClass.faces];
   collection = {};
   for (const id of deck) collection[id] = (collection[id] ?? 0) + 1;
@@ -554,7 +561,7 @@ function moveTo(next) {
       enterRoom(object.to, object.arrival);
       return;
     }
-    notice = "Der Moosling versperrt den Ausgang.";
+    notice = "Ein Gegner versperrt den Ausgang.";
   }
   if (object?.type === "spring" && health < stats.life) {
     const recovered = Math.min(6, stats.life - health);
@@ -725,12 +732,13 @@ function commitVeto(target, values) {
   revealRoll(target);
 }
 
-function takeChest() {
+function takeChest(w20) {
   const chest = selectedChest;
   if (!chest || journey !== "chest" || cleared.has(chest)) return;
   const random = seededRandom(`loot:${floorIndex}:${level.name}:${chest.x},${chest.y}`);
+  const quality = chest.loot?.mode === "random" ? RoomFiles.lootQuality(w20) : null;
   const loot = [];
-  for (const entry of RoomFiles.chestContents(chest, random, id => (collection[id] ?? 0) < abilityCap)) {
+  for (const entry of RoomFiles.chestContents(chest, random, id => (collection[id] ?? 0) < abilityCap, quality)) {
     if (entry.kind === "item") {
       inventory[entry.id] = (inventory[entry.id] ?? 0) + 1;
       loot.push(RoomFiles.lootName(entry));
@@ -742,7 +750,8 @@ function takeChest() {
     }
   }
   cleared.add(chest);
-  lootMessage = loot.length ? loot.join(" · ") : "Diese Fähigkeiten sind bereits vollständig gesammelt.";
+  const contents = loot.length ? loot.join(" · ") : "Diese Fähigkeiten sind bereits vollständig gesammelt.";
+  lootMessage = quality ? `W20 ${w20} · ${quality.name} · ${contents}` : contents;
   journey = "loot";
   renderAfterAction();
 }
@@ -794,6 +803,10 @@ async function playCombatFrame(sequence) {
   }
   await animateAction(sequence, frame);
   if (playback !== sequence) return;
+  if (frame.observation) {
+    const { move, effects } = frame.observation;
+    encounterNotes[move] = [...new Set([...(encounterNotes[move] ?? []), ...effects])];
+  }
   sequence.index++;
   if (sequence.index === sequence.reactionIndex) {
     sequence.ready = true;
@@ -847,9 +860,71 @@ function advanceCombat() {
   if (playback?.ready) playCombatFrame(playback);
 }
 
+function finishEncounterRecord(won) {
+  if (tutorial || testRoom || encounterRecorded) return;
+  encounterRecorded = true;
+  if (!won && !Object.keys(encounterNotes).length) return;
+  const opponent = fight.opponent;
+  const notes = encounterNotes;
+  RoomFiles.updateBestiary(bestiary, opponent, notes, won);
+  RoomFiles.recordEncounter(opponent, notes, won).then(entry => {
+    bestiary[opponent.profileId] = entry;
+  }).catch(() => {
+    // Observations are still available in the current page.
+  });
+}
+
+function bestiaryStage(entry) {
+  return entry.profile.milestones.filter(count => entry.wins >= count).length;
+}
+
+function renderBestiaryEntry() {
+  const entry = bestiary[get("bestiary-enemy").value];
+  const stage = entry ? bestiaryStage(entry) : 0;
+  get("bestiary-entry").hidden = !stage;
+  if (!stage) return;
+  const { profile, wins, seen } = entry;
+  get("bestiary-name").textContent = profile.name;
+  const count = `${wins} ${wins === 1 ? "Sieg" : "Siege"}`;
+  get("bestiary-progress").textContent = stage === 3 ? `${count} · Vollständiges Profil`
+    : `${count} · ${stage === 1 ? "Alle Aktionen" : "Alle Werte"} ab ${profile.milestones[stage]}`;
+  get("bestiary-stats").textContent = stage === 3
+    ? `${profile.health} LP · Initiative ${profile.initiative} · ${profile.gold} Gold` : "";
+  const moves = Rules.enemyActions(profile, { damage: stage === 3, seen: stage === 1 ? seen : undefined });
+  get("bestiary-actions").replaceChildren(...moves.flatMap(action => {
+    const term = document.createElement("dt");
+    term.textContent = action.name;
+    const detail = document.createElement("dd");
+    detail.textContent = action.detail;
+    return action.detail ? [term, detail] : [term];
+  }));
+}
+
+function openBestiary(id) {
+  const entries = Object.entries(bestiary).filter(([, entry]) => bestiaryStage(entry))
+    .sort(([, a], [, b]) => a.profile.name.localeCompare(b.profile.name, "de"));
+  const select = get("bestiary-enemy");
+  select.replaceChildren(...entries.map(([key, { profile }]) => new Option(profile.name, key)));
+  select.hidden = get("bestiary-label").hidden = !entries.length;
+  get("bestiary-empty").hidden = Boolean(entries.length);
+  if (id && entries.some(([key]) => key === id)) select.value = id;
+  renderBestiaryEntry();
+  get("bestiary").showModal();
+}
+
+function showVisibleProfiles() {
+  const visible = Ruin.visibleTiles(level, hero);
+  const knownEnemies = new Map(level.objects.filter(object => object.type === "enemy" && !cleared.has(object) &&
+    visible.has(`${object.x},${object.y}`) && bestiary[object.profileId] && bestiaryStage(bestiary[object.profileId]))
+    .map(object => [object.profileId, object.name]));
+  for (const [id, name] of knownEnemies) actions.append(button(`${name} nachschlagen`, () => openBestiary(id)));
+}
+
 function finishCombatTurn() {
   playback = null;
+  if (fight.phase === "lost") finishEncounterRecord(false);
   if (fight.phase === "reward") {
+    finishEncounterRecord(true);
     gold += fight.opponent.gold;
     const choices = battleRewards();
     if (choices.length === 1 && collectAbility(choices[0])) {
@@ -1009,7 +1084,7 @@ function renderAbilityInspector() {
 }
 
 function battleTheme() {
-  return level.tiles.some(row => row.includes("^")) ? "ember" : floorIndex > 0 ? "deep" : "moss";
+  return level.theme ?? (level.tiles.some(row => row.includes("^")) ? "ember" : floorIndex > 0 ? "deep" : "moss");
 }
 
 function render() {
@@ -1127,10 +1202,19 @@ function render() {
         ? hero.x < 3 ? "Geh mit den Pfeiltasten oder WASD nach rechts zur Truhe."
           : cleared.has(level.objects[1]) ? "Geh nach rechts zum Ausgang." : "Geh nach rechts zum Wächter. Ein Gegner in deiner Nähe kann einen Kampf auslösen."
         : "Erkunde die Ruine und suche nach dem Ausgang."));
+      showVisibleProfiles();
       break;
     case "chest": {
-      showStep(selectedChest.type === "cache" ? "Waffenvorrat" : "Truhe", "");
-      actions.append(button("Öffnen", takeChest, true));
+      const randomChest = selectedChest.loot?.mode === "random";
+      showStep(selectedChest.type === "cache" ? "Waffenvorrat" : "Truhe",
+        randomChest ? "W20 1–12 gewöhnlich · 13–18 ungewöhnlich · 19–20 selten" : "");
+      if (randomChest) {
+        const { x, y } = selectedChest;
+        const randomQuality = seededRandom(`loot-quality:${floorIndex}:${level.name}:${x},${y}`);
+        rollControl("w20", "W20 würfeln und öffnen", ({ w20 }) => takeChest(w20), () => 1 + Math.floor(randomQuality() * 20));
+      } else {
+        actions.append(button("Öffnen", () => takeChest(), true));
+      }
       const back = button("Weitergehen", finishChest);
       back.id = "chest-back";
       actions.append(back);
@@ -1152,7 +1236,8 @@ function render() {
       showStep("Weggabelung", "Beide Wege führen zum Osttor. Sobald du einen Gang betrittst, schließt sich der Rückweg.");
       for (const route of routeChoices) {
         const choice = button(route.label, () => enterRoom(route.to));
-        choice.title = route.description;
+        if (route.theme) choice.dataset.theme = route.theme;
+        if (route.description) choice.title = route.description;
         actions.append(choice);
       }
       const back = button("Zurück zur Halle", () => {
@@ -1343,6 +1428,8 @@ function render() {
 }
 
 get("restart").addEventListener("click", reset);
+get("open-bestiary").addEventListener("click", () => openBestiary());
+get("bestiary-enemy").addEventListener("change", renderBestiaryEntry);
 get("close-inspector").addEventListener("click", () => {
   const inspectedIndex = inspectedFace;
   const previousOffer = rewardAbility;
@@ -1400,7 +1487,7 @@ document.querySelectorAll("[data-move]").forEach(control => {
   control.addEventListener("click", () => step(control.dataset.move));
 });
 document.addEventListener("keydown", event => {
-  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || get("bestiary").open) return;
   const dialog = get("combat-bag");
   const modal = dialog.open;
   const editing = event.target.matches("input, select, textarea");
@@ -1468,6 +1555,7 @@ document.addEventListener("keydown", event => {
 
 RoomFiles.load().then(saved => {
   authored = saved;
+  bestiary = saved.bestiary ?? {};
   ownRooms = authored.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
   campaignRooms = authored.order.map(id => RoomFiles.playable(authored.rooms.find(entry => entry.id === id)?.room));
   campaignReady = RoomFiles.campaignIssues(campaignRooms, authored.links).length === 0;

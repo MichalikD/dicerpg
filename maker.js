@@ -13,6 +13,7 @@ const requestedRoom = new URLSearchParams(location.search).get("room");
 let active;
 let brush = { type: "inspect", value: "" };
 let editedChest;
+let editedEnemy;
 let activeCell = 0;
 
 function control(text, action) {
@@ -122,12 +123,19 @@ function paint(x, y, index) {
   const existing = room.objects.find(onCell);
   if (brush.type === "inspect") {
     if (existing?.type === "chest") openChestEditor(point, index, existing);
-    else showEnemyProfile(existing?.type === "enemy" ? existing.kind : null);
+    else if (existing?.type === "enemy") showEnemyProfile(existing, { point, index });
+    else showEnemyProfile(null);
     return;
   }
   if (brush.type === "chest") {
     if (Ruin.walkable(room, x, y)) openChestEditor(point, index, existing?.type === "chest" ? existing : null);
     else statusLine.textContent = "Platziere die Truhe auf begehbarem Boden.";
+    return;
+  }
+  if (brush.type === "custom-enemy" || brush.type === "enemy-pool") {
+    if (Ruin.walkable(room, x, y)) openEnemyEditor(point, index, existing?.type === "enemy" ? existing : null,
+      brush.type === "enemy-pool");
+    else statusLine.textContent = "Platziere den Gegner auf begehbarem Boden.";
     return;
   }
   if (brush.type === "required" && existing?.type !== "enemy") {
@@ -175,7 +183,7 @@ function renderGrid() {
   const cells = room.tiles.flatMap((row, y) => [...row].map((tile, x) => {
     const placed = room.objects.find(object => object.x === x && object.y === y);
     const start = room.start?.x === x && room.start?.y === y;
-    const mark = start ? ["●", "Start"] : placed?.type === "enemy" ? [placed.required ? "⚑" : "⚔", Ruin.enemies[placed.kind].name + (placed.required ? " · Pflichtgegner" : "")]
+    const mark = start ? ["●", "Start"] : placed?.type === "enemy" ? [placed.required ? "⚑" : "⚔", enemyLabel(placed) + (placed.required ? " · Pflichtgegner" : "")]
       : placed?.type === "chest" ? ["▣", `Truhe · ${RoomFiles.chestLabel(placed)}`]
         : placed?.type === "exit" ? ["⇥", "Ausgang"] : ["", ""];
     const index = y * width + x;
@@ -205,7 +213,7 @@ grid.addEventListener("keydown", event => {
 function addBrush(parent, type, value, label) {
   const button = control(label, () => {
     brush = { type, value };
-    showEnemyProfile(type === "enemy" ? value : null);
+    showEnemyProfile(type === "enemy" ? { kind: value } : null);
     document.querySelectorAll(".maker-tools [aria-pressed]").forEach(node => {
       node.setAttribute("aria-pressed", String(node === button));
     });
@@ -219,24 +227,159 @@ addBrush("objects", "start", "", "Startpunkt");
 addBrush("objects", "exit", "", "Ausgang");
 addBrush("objects", "chest", "", "Truhe");
 Object.entries(Ruin.enemies).forEach(([value, enemy]) => addBrush("objects", "enemy", value, enemy.name));
+addBrush("objects", "custom-enemy", "", "Eigenes Gegnerprofil");
+addBrush("objects", "enemy-pool", "", "Zufallsgegner");
 addBrush("objects", "required", "", "Pflichtgegner umschalten");
 addBrush("objects", "clear", "", "Platzierung löschen");
 
-function showEnemyProfile(kind) {
+function enemyLabel(placement) {
+  return placement.options ? "Zufallsgegner"
+    : (placement.profile ?? Ruin.enemies[placement.kind]).name;
+}
+
+function showEnemyProfile(placement, cell) {
   const panel = byId("enemy-profile");
-  const enemy = Ruin.enemies[kind];
-  panel.hidden = !enemy;
-  if (!enemy) return;
-  byId("profile-name").textContent = enemy.name;
-  byId("profile-stats").textContent = `${enemy.health} LP · Initiative ${enemy.initiative} · ${enemy.gold} Gold`;
-  byId("profile-actions").replaceChildren(...Rules.enemyActions(enemy).flatMap(action => {
-    const name = document.createElement("dt");
-    name.textContent = action.name;
-    const detail = document.createElement("dd");
-    detail.textContent = action.detail;
-    return [name, detail];
+  const edit = byId("edit-enemy-profile");
+  panel.hidden = !placement;
+  edit.hidden = !cell;
+  if (!placement) return;
+  edit.onclick = cell ? () => openEnemyEditor(cell.point, cell.index, placement, Boolean(placement.options)) : null;
+  byId("profile-name").textContent = enemyLabel(placement);
+  const profiles = placement.options ?? [placement];
+  const single = profiles.length === 1;
+  byId("profile-stats").textContent = single ? "" : `${profiles.length} mögliche Gegner`;
+  byId("profile-actions").replaceChildren(...profiles.flatMap(choice => {
+    const enemy = Ruin.enemy(choice.kind, choice.profile ? { profile: choice.profile } : undefined);
+    const stats = document.createElement("dd");
+    stats.textContent = `${Ruin.ranks[enemy.rank].name} · ${enemy.health} LP · Initiative ${enemy.initiative} · ${enemy.gold} Gold · Kompendium ${enemy.milestones.join(" / ")}`;
+    const heading = document.createElement("dt");
+    heading.textContent = enemy.name;
+    if (single) byId("profile-stats").textContent = stats.textContent;
+    return [...(single ? [] : [heading, stats]), ...Rules.enemyActions(enemy).flatMap(action => {
+      const name = document.createElement("dt");
+      name.textContent = action.name;
+      const detail = document.createElement("dd");
+      detail.textContent = action.detail;
+      return [name, detail];
+    })];
   }));
 }
+
+const enemyEditor = byId("enemy-editor");
+const enemyStats = ["health", "initiative", "power", "gold"];
+const milestoneInputs = ["entry", "actions", "stats"].map(key => byId(`milestone-${key}`));
+const enemyMoves = Object.entries(Rules.enemyMoves).map(([id, name]) => {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = 0;
+  input.max = 5;
+  label.append(name, input);
+  byId("enemy-moves").append(label);
+  return [id, input];
+});
+byId("enemy-rank").replaceChildren(...Object.entries(Ruin.ranks).map(([id, rank]) => new Option(rank.name, id)));
+byId("enemy-hue").replaceChildren(...Object.entries(Ruin.hues).map(([id, name]) => new Option(name, id)));
+byId("enemy-reward").replaceChildren(new Option("Keine", ""), ...Object.entries(Rules.abilities)
+  .map(([id, ability]) => new Option(ability.name, id)));
+
+function enemyChoices() {
+  const choices = new Map(Object.keys(Ruin.enemies).map(kind => [kind, { kind }]));
+  for (const { room } of data.rooms) {
+    for (const object of room.objects.filter(object => object.type === "enemy")) {
+      for (const choice of object.options ?? [object]) {
+        if (choice.profile) choices.set(choice.profile.id, { profile: choice.profile });
+      }
+    }
+  }
+  return choices;
+}
+
+function setMilestones(counts) {
+  milestoneInputs.forEach((input, i) => { input.value = counts[i]; });
+}
+
+function fillEnemyProfile() {
+  const choice = editedEnemy.choices.get(byId("enemy-base").value);
+  const enemy = Ruin.enemy(choice.kind, choice.profile ? { profile: choice.profile } : undefined);
+  byId("enemy-name").value = enemy.name;
+  byId("enemy-rank").value = enemy.rank;
+  byId("enemy-hue").value = enemy.hue;
+  byId("enemy-reward").value = enemy.rewards?.[0] ?? "";
+  for (const key of enemyStats) byId(`enemy-${key}`).value = enemy[key];
+  setMilestones(enemy.milestones);
+  for (const [id, input] of enemyMoves) input.value = enemy.attacks.filter(move => move === id).length;
+}
+
+function openEnemyEditor(point, index, placement, poolMode) {
+  const choices = enemyChoices();
+  editedEnemy = { point, index, choices, poolMode };
+  const existing = new Set((placement?.options ?? (placement ? [placement] : [])).map(choice => choice.profile?.id ?? choice.kind));
+  byId("enemy-editor-title").textContent = poolMode ? "Zufallsgegner" : "Gegnerprofil";
+  byId("enemy-profile-fields").hidden = poolMode;
+  byId("enemy-pool-fields").hidden = !poolMode;
+  byId("save-enemy").textContent = poolMode ? "Gegnerpool speichern" : "Als Variante speichern";
+  byId("enemy-editor-required").checked = placement?.required ?? byId("required-enemy").checked;
+  byId("enemy-editor-error").textContent = "";
+  byId("enemy-base").replaceChildren(...Array.from(choices, ([id, choice]) => new Option(enemyLabel(choice), id)));
+  byId("enemy-base").value = existing.values().next().value ?? "mossling";
+  fillEnemyProfile();
+  byId("enemy-pool").replaceChildren(...Array.from(choices, ([id, choice]) => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = id;
+    input.checked = existing.has(id);
+    label.append(input, enemyLabel(choice));
+    return label;
+  }));
+  enemyEditor.showModal();
+}
+
+function saveEnemyPlacement(choice) {
+  const { point, index } = editedEnemy;
+  const onCell = value => value?.x === point.x && value?.y === point.y;
+  const room = active.room;
+  room.objects = room.objects.filter(object => !onCell(object));
+  if (onCell(room.start)) room.start = null;
+  const placement = { ...point, type: "enemy", required: byId("enemy-editor-required").checked, ...choice };
+  room.objects.push(placement);
+  persist([active], pruneLinks());
+  enemyEditor.close();
+  renderGrid();
+  renderOrder();
+  showResize();
+  showEnemyProfile(placement, { point, index });
+  focusCell(index);
+}
+
+byId("enemy-base").addEventListener("change", fillEnemyProfile);
+byId("enemy-rank").addEventListener("change", event => setMilestones(Ruin.ranks[event.target.value].milestones));
+byId("enemy-cancel").addEventListener("click", () => enemyEditor.close());
+byId("use-enemy-base").addEventListener("click", () => saveEnemyPlacement(editedEnemy.choices.get(byId("enemy-base").value)));
+byId("enemy-form").addEventListener("submit", event => {
+  event.preventDefault();
+  try {
+    if (editedEnemy.poolMode) {
+      const options = [...byId("enemy-pool").querySelectorAll(":checked")].map(input => editedEnemy.choices.get(input.value));
+      if (options.length < 2 || options.length > 20) throw new Error("Wähle 2–20 Profile.");
+      saveEnemyPlacement({ options });
+      return;
+    }
+    const reward = byId("enemy-reward").value;
+    const profile = RoomFiles.readEnemyProfile({
+      id: `custom-${crypto.randomUUID()}`, name: byId("enemy-name").value,
+      rank: byId("enemy-rank").value, hue: byId("enemy-hue").value,
+      ...Object.fromEntries(enemyStats.map(key => [key, byId(`enemy-${key}`).valueAsNumber])),
+      milestones: milestoneInputs.map(input => input.valueAsNumber),
+      attacks: enemyMoves.flatMap(([id, input]) => Array(input.valueAsNumber || 0).fill(id)),
+      ...(reward ? { rewards: [reward] } : {}),
+    });
+    saveEnemyPlacement({ profile });
+  } catch (error) {
+    byId("enemy-editor-error").textContent = error.message;
+  }
+});
 
 const chestEditor = byId("chest-editor");
 const lootMode = byId("loot-mode");
@@ -459,9 +602,11 @@ function renderOrder() {
 
 function render() {
   activeCell = 0;
-  showEnemyProfile(brush.type === "enemy" ? brush.value : null);
+  showEnemyProfile(brush.type === "enemy" ? { kind: brush.value } : null);
   renderRoomList();
   roomName.value = active.room.name;
+  byId("room-stage").value = active.room.stage ?? 0;
+  byId("room-theme").value = active.room.theme ?? "";
   updateRoomDimensions();
   byId("campaign-name").value = data.campaignName;
   renderGrid();
@@ -470,9 +615,7 @@ function render() {
 }
 
 function exportFile(value, filename) {
-  const rooms = value.type === "campaign" ? value.rooms : [value.room];
-  const version = rooms.some(room => room.objects.some(object => object.loot)) ? 3 : 2;
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ version, ...value }, null, 2)], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 4, ...value }, null, 2)], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
@@ -493,6 +636,23 @@ roomName.addEventListener("input", () => {
   persist([active]);
   renderRoomList();
   renderOrder();
+});
+byId("room-stage").addEventListener("change", event => {
+  active.room.stage = Number(event.target.value);
+  persist([active]);
+});
+byId("room-theme").addEventListener("change", event => {
+  active.room.theme = event.target.value;
+  persist([active]);
+});
+byId("export-backup").addEventListener("click", async () => {
+  const stored = await saves ? await RoomFiles.load() : data;
+  const indices = new Map(stored.rooms.map(({ id }, index) => [id, index]));
+  exportFile({
+    type: "backup", rooms: stored.rooms.map(entry => entry.room),
+    order: stored.order.map(id => indices.get(id)), name: stored.campaignName,
+    links: stored === data ? validLinks() : stored.links,
+  }, "dice-rpg-mapmaker-sicherung.json");
 });
 byId("new-room").addEventListener("click", () => {
   active = addRoom(RoomFiles.blank());
@@ -535,19 +695,21 @@ byId("import-file").addEventListener("change", async event => {
   event.target.value = "";
   if (!file) return;
   try {
-    if (file.size > 1024 * 1024) throw new Error("Die Datei ist größer als 1 MB.");
-    const { rooms, name, links } = RoomFiles.decode(JSON.parse(await file.text()));
-    if (name && data.order.length && !confirm("Die Raumfolge der aktuellen Kampagne durch den Import ersetzen? Deine Räume bleiben erhalten.")) return;
+    if (file.size > 8 * 1024 * 1024) throw new Error("Die Datei ist größer als 8 MB.");
+    const { rooms, name, links, backup, order } = RoomFiles.decode(JSON.parse(await file.text()));
+    const replaceCampaign = backup || Boolean(name);
+    if (replaceCampaign && data.order.length && !confirm("Die Raumfolge der aktuellen Kampagne durch den Import ersetzen? Deine Räume bleiben erhalten.")) return;
     const imported = rooms.map(addRoom);
-    active = imported[0];
+    active = imported[0] ?? active;
     history.replaceState(null, "", "maker.html");
-    if (name) {
-      data.order = imported.map(entry => entry.id);
+    if (replaceCampaign) {
+      data.order = backup ? order.map(index => imported[index].id) : imported.map(entry => entry.id);
       data.campaignName = name;
       data.links = links;
     }
     render();
-    if (await persist(imported, Boolean(name))) statusLine.textContent = name ? `${name} importiert.` : "Raum importiert.";
+    if (await persist(imported, replaceCampaign)) statusLine.textContent = backup ? "Sicherung importiert."
+      : name ? `${name} importiert.` : "Raum importiert.";
   } catch (error) {
     statusLine.textContent = `Import fehlgeschlagen: ${error.message}`;
   }

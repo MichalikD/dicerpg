@@ -305,3 +305,20 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
   font: inherit;
 }
 #hero-broken, #enemy-broken { color: #e6bcf0; }
+
+#bestiary {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-height: 84vh;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 28px);
+  color: var(--cream);
+  background: #222c26;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#bestiary::backdrop { background: #101612a6; }
+#bestiary label, #bestiary-entry, #bestiary form { display: block; margin-top: 12px; }
+#bestiary dd { margin: 0 0 8px; color: var(--muted); }
+.actions button[data-theme="ember"] { border-color: #b37457; background: #4a2d24; }
+.actions button[data-theme="deep"] { border-color: #789498; background: #273739; }

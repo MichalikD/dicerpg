@@ -52,14 +52,20 @@ a { color: var(--mint); }
 #profile-actions { margin: 10px 0 0; }
 #profile-actions dt { margin-top: 6px; font-weight: 650; }
 #profile-actions dd { margin-left: 0; color: var(--muted); }
-#chest-editor {
+#chest-editor, #enemy-editor {
   width: min(440px, calc(100vw - 32px)); padding: 18px;
   color: var(--cream); background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
 }
-#chest-editor::backdrop { background: #101612a6; }
+#chest-editor::backdrop, #enemy-editor::backdrop { background: #101612a6; }
 #chest-form { display: grid; gap: 8px; }
 #loot-detail { color: var(--muted); font-size: .88rem; }
 #loot-mode, #loot-content {
   width: 100%; padding: 6px; font: inherit; color: var(--cream);
   background: #222b25; border: 1px solid var(--line); border-radius: 6px;
 }
+
+#enemy-editor { width: min(640px, calc(100vw - 32px)); max-height: 84vh; overflow: auto; }
+#enemy-editor fieldset { margin-block: 10px; }
+#enemy-editor input[type="number"] { width: 5rem; }
+#enemy-editor .maker-tools label { display: inline-flex; gap: .35rem; align-items: center; }
+#enemy-editor-error { color: #ffba97; }
