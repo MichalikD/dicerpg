@@ -28,9 +28,23 @@
           <button id="import-button" type="button">JSON importieren</button>
           <input id="import-file" type="file" accept=".json,application/json" hidden>
           <button id="export-room" type="button">Raum exportieren</button>
+          <button id="export-backup" type="button">Alle Entwürfe sichern</button>
         </div>
         <label for="room-name">Raumname</label>
         <input id="room-name" maxlength="60">
+        <label for="room-stage">Raumpool für gemischte Runs</label>
+        <select id="room-stage">
+          <option value="0">Seitengang</option>
+          <option value="1">Ebene 1</option>
+          <option value="2">Ebene 2</option>
+        </select>
+        <label for="room-theme">Umgebung</label>
+        <select id="room-theme">
+          <option value="">Automatisch</option>
+          <option value="moss">Moos</option>
+          <option value="deep">Schiefer</option>
+          <option value="ember">Glut</option>
+        </select>
         <fieldset>
           <legend>Raumgröße</legend>
           <div class="maker-tools room-dimensions">
@@ -54,6 +68,7 @@
           <h2 id="profile-name"></h2>
           <p id="profile-stats"></p>
           <dl id="profile-actions"></dl>
+          <button id="edit-enemy-profile" type="button" hidden>Gegner bearbeiten</button>
         </section>
       </section>
       <section class="maker-campaign" aria-labelledby="campaign-title">
@@ -67,11 +82,59 @@
         <ol id="campaign-order"></ol>
         <p id="campaign-issues" aria-live="polite"></p>
         <div class="maker-tools">
-          <button id="export-campaign" type="button">Kampagne exportieren</button>
+          <button id="export-campaign" type="button">Kampagne als Modul exportieren</button>
           <button id="play-campaign" class="primary" type="button">Kampagne spielen</button>
         </div>
       </section>
     </div>
+    <dialog id="enemy-editor" aria-labelledby="enemy-editor-title">
+      <form id="enemy-form">
+        <h2 id="enemy-editor-title">Gegnerprofil</h2>
+        <div id="enemy-profile-fields">
+          <label for="enemy-base">Vorlage</label>
+          <select id="enemy-base"></select>
+          <button id="use-enemy-base" type="button">Vorlage unverändert platzieren</button>
+          <label for="enemy-name">Name</label>
+          <input id="enemy-name" maxlength="60">
+          <div class="maker-tools">
+            <label>Rang <select id="enemy-rank"></select></label>
+            <label>Farbe <select id="enemy-hue"></select></label>
+          </div>
+          <div class="maker-tools">
+            <label>LP <input id="enemy-health" type="number" min="1" max="200"></label>
+            <label>Initiative <input id="enemy-initiative" type="number" min="0" max="20"></label>
+            <label>Schadensbonus <input id="enemy-power" type="number" min="-3" max="10"></label>
+            <label>Gold <input id="enemy-gold" type="number" min="0" max="50"></label>
+          </div>
+          <fieldset>
+            <legend>Siege bis zur Freischaltung</legend>
+            <div class="maker-tools">
+              <label>Eintrag <input id="milestone-entry" type="number" min="1" max="200"></label>
+              <label>Aktionen <input id="milestone-actions" type="number" min="1" max="200"></label>
+              <label>Werte <input id="milestone-stats" type="number" min="1" max="200"></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Aktionsgewichte</legend>
+            <p>Wähle mindestens drei Aktionen. 0 nimmt eine Aktion aus dem Profil.</p>
+            <div id="enemy-moves" class="maker-tools"></div>
+          </fieldset>
+          <label for="enemy-reward">Besondere Fähigkeit als Beute</label>
+          <select id="enemy-reward"></select>
+        </div>
+        <fieldset id="enemy-pool-fields" hidden>
+          <legend>Mögliche Gegner</legend>
+          <p>Wähle 2–20 Profile. Der Run-Seed bestimmt, welcher Gegner hier steht.</p>
+          <div id="enemy-pool" class="maker-tools"></div>
+        </fieldset>
+        <label><input id="enemy-editor-required" type="checkbox"> Pflichtgegner</label>
+        <p id="enemy-editor-error" role="status"></p>
+        <div class="maker-tools">
+          <button type="submit" class="primary" id="save-enemy">Als Profil speichern</button>
+          <button type="button" id="enemy-cancel">Abbrechen</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="chest-editor" aria-labelledby="chest-title">
       <form id="chest-form">
         <h2 id="chest-title">Truheninhalt</h2>

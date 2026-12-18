@@ -51,7 +51,7 @@ const Rules = (() => {
 
   const attacks = {
     light: { name: "Hieb", damage: 4 },
-    heavy: { name: "Wuchthieb", damage: 7 },
+    heavy: { name: "Wuchthieb", damage: 6 },
     wait: { name: "Ausholen", damage: 0, prepares: "charged" },
     breakPrep: { name: "Brechhieb vorbereiten", damage: 0, prepares: "breaker" },
     breaker: { name: "Brechhieb", damage: 6, breaks: true },
@@ -72,18 +72,22 @@ const Rules = (() => {
     return Math.max(1, intent.damage + opponent.power + tier - 1);
   }
 
-  function enemyActions(opponent) {
+  const enemyMoves = Object.fromEntries(Object.entries(attacks)
+    .filter(([id]) => !["charged", "breaker"].includes(id)).map(([id, action]) => [id, action.name]));
+
+  function enemyActions(opponent, { damage = true, seen } = {}) {
     const choices = opponent.attacks ?? defaultAttacks;
-    return [...new Set(choices)].map(key => {
-      const action = attacks[key];
+    return [...new Set(choices)].flatMap(id => {
+      if (seen && !Object.hasOwn(seen, id)) return [];
+      const action = attacks[id];
       const attack = action.prepares ? attacks[action.prepares] : action;
       const parts = [];
       if (action.prepares) parts.push(`Kündigt ${attack.name} für den nächsten Zug an.`);
-      if (attack.damage) parts.push(`${attackDamage(attack, opponent, 0)}–${attackDamage(attack, opponent, 2)} Schaden vor Rüstung.`);
-      if (attack.ignites) parts.push("Setzt beim Treffer ab W20 7 in Brand.");
-      if (attack.breaks) parts.push("Bricht dich, wenn der Treffer LP kostet.");
-      if (action.wards) parts.push("Baut 3 Panzer auf.");
-      return { name: action.name, detail: parts.join(" ") };
+      if (damage && attack.damage) parts.push(`${attackDamage(attack, opponent, 0)}–${attackDamage(attack, opponent, 2)} Schaden vor Rüstung.`);
+      if (attack.ignites && (!seen || seen[id].includes("burn"))) parts.push(damage ? "Setzt beim Treffer ab W20 7 in Brand." : "Kann Brand auslösen.");
+      if (attack.breaks && (!seen || seen[id].includes("break"))) parts.push("Kann dich brechen, wenn der Treffer LP kostet.");
+      if (action.wards) parts.push(damage ? "Baut 3 Panzer auf." : "Baut Panzer auf.");
+      return [{ name: action.name, detail: parts.join(" ") }];
     });
   }
 
@@ -236,7 +240,7 @@ const Rules = (() => {
       ignited ? "Brand" : "",
       broken ? "Gebrochen" : "",
     ].filter(Boolean).join(" · ");
-    return { impact, detail };
+    return { impact, detail, effects: [ignited ? "burn" : "", broken ? "break" : ""].filter(Boolean) };
   }
 
   function frame(fight, text, actor, target, impactText, tone, roll = null, detail = "") {
@@ -276,8 +280,11 @@ const Rules = (() => {
     if (intent.wards) fight.enemyArmor = 3;
     const move = intent.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${intent.name} ein`;
     const detail = intent.prepares ? `${attacks[intent.prepares].name} vorbereitet` : intent.wards ? "3 Panzer" : response.detail;
-    return frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
-      previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail);
+    const id = Object.keys(attacks).find(key => attacks[key] === intent);
+    const observed = id === "charged" ? "wait" : id === "breaker" ? "breakPrep" : id;
+    return { ...frame(fight, move, attackedHero ? "enemy" : null, "hero", response.impact,
+      previousHealth > fight.hero ? "damage" : "support", attackedHero ? { w20: enemyRoll } : null, detail),
+      observation: { move: observed, effects: response.effects } };
   }
 
   function enemyOpening(fight, random) {
@@ -373,5 +380,5 @@ const Rules = (() => {
   }
 
   return { baseStats, initialFaces, dice, guard, effects, abilities, beginFight, validRoll, commitRoll,
-    reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, initiative, enemyOpening, items, canUseItem, potionRecovery, rollTier };
+    reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, enemyMoves, initiative, enemyOpening, items, canUseItem, potionRecovery, rollTier };
 })();
