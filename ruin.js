@@ -11,13 +11,14 @@ const Ruin = (() => {
   const hues = { moss: "Moos", stone: "Stein", basalt: "Basalt", ember: "Glut", deep: "Schiefer" };
   const enemies = {
     mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["light", "light", "heavy", "wait"] },
-    sentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["light", "heavy", "wait", "wait"] },
-    cinder: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["ember", "ember", "light", "wait"] },
-    breaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["breakPrep", "light", "light", "heavy"] },
-    shell: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["light", "light", "heavy", "ward"] },
-    flamesentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, attacks: ["ember", "ember", "wait", "light"], rewards: ["cool"] },
-    depths: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, attacks: ["ward", "heavy", "light"], rewards: ["renew"] },
-    roots: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, attacks: ["light", "ember", "heavy", "wait"] },
+    stoneSentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["light", "heavy", "wait", "wait"] },
+    cinderWalker: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["ember", "ember", "light", "wait"] },
+    basaltBreaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["breakPrep", "light", "light", "heavy"] },
+    slateCreeper: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["light", "light", "heavy", "ward"] },
+    flameSentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, attacks: ["ember", "ember", "wait", "light"], rewards: ["cool"] },
+    depthSentinel: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, attacks: ["ward", "heavy", "light"], rewards: ["renew"] },
+    rootColossus: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, attacks: ["light", "ember", "heavy", "wait"] },
+    mob: { rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, hue: "moss", gold: 10, attacks: ["light", "light", "light", "light"] },
   };
 
   function enemy(kind, fields) {
@@ -92,7 +93,7 @@ const Ruin = (() => {
           "##################",
         ],
         objects: [
-          enemy("shell", { x: 8, y: 5, guardian: true }),
+          enemy("slateCreeper", { x: 8, y: 5, guardian: true }),
           { type: "cache", x: 12, y: 5, rewards: ["iron", "feint"] },
           { type: "door", x: 13, y: 7, to: "spring", guarded: true, label: "Moosquelle" },
           { type: "door", x: 15, y: 5, to: "gate", guarded: true, label: "Zum Osttor" },
@@ -134,7 +135,7 @@ const Ruin = (() => {
           "##################",
         ],
         objects: [
-          enemy("sentinel", { x: 11, y: 5, guardian: true }),
+          enemy("stoneSentinel", { x: 11, y: 5, guardian: true }),
           { type: "exit", x: 16, y: 5 },
         ],
       },
@@ -160,7 +161,7 @@ const Ruin = (() => {
       ],
       objects: [
         { type: "chest", x: 2, y: 8 },
-        enemy("depths", { x: 13, y: 7, guardian: true }),
+        enemy("depthSentinel", { x: 13, y: 7, guardian: true }),
         { type: "exit", x: 16, y: 3 },
       ],
     },
@@ -184,7 +185,7 @@ const Ruin = (() => {
     ],
     objects: [
       { type: "chest", x: 4, y: 8, loot: { mode: "fixed", kind: "item", id: "potion" } },
-      enemy("roots", { x: 13, y: 5, guardian: true }),
+      enemy("rootColossus", { x: 13, y: 5, guardian: true }),
       { type: "exit", x: 16, y: 2 },
     ],
   };
@@ -207,7 +208,7 @@ const Ruin = (() => {
         "##################",
       ],
       objects: [
-        enemy("cinder", { x: 5, y: 5 }),
+        enemy("cinderWalker", { x: 5, y: 5 }),
         { type: "chest", x: 3, y: 5, item: "potion" },
         { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
       ],
@@ -228,7 +229,7 @@ const Ruin = (() => {
         "##################",
       ],
       objects: [
-        enemy("shell", { x: 12, y: 5 }),
+        enemy("slateCreeper", { x: 12, y: 5 }),
         { type: "chest", x: 15, y: 6, item: "bomb", rewards: ["frost"] },
         { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
       ],
@@ -252,7 +253,7 @@ const Ruin = (() => {
       objects: [
         { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
         { type: "inscription", x: 6, y: 5, text: "Jedes Glutfeld kostet 1 LP. Am Rand führt ein sicherer Weg um die Glut." },
-        enemy("breaker", { x: 13, y: 6 }),
+        enemy("basaltBreaker", { x: 13, y: 6 }),
         { type: "chest", x: 15, y: 5, item: "salt", rewards: ["cool"] },
       ],
     },
@@ -267,7 +268,7 @@ const Ruin = (() => {
     ],
     objects: [
       { type: "chest", x: 3, y: 4, loot: { mode: "fixed", kind: "item", id: "potion" } },
-      enemy("cinder", { x: 8, y: 6, guardian: true }),
+      enemy("cinderWalker", { x: 8, y: 6, guardian: true }),
       { type: "chest", x: 12, y: 6, loot: { mode: "random", pool: "mixed" } },
       { type: "door", x: 15, y: 4, to: "gate", guarded: true, label: "Zum Osttor" },
     ],
@@ -291,8 +292,8 @@ const Ruin = (() => {
     ],
     objects: [
       { type: "chest", x: 3, y: 4, loot: { mode: "random", pool: "items" } },
-      enemy("cinder", { x: 9, y: 3, options: [{ kind: "cinder" }, { kind: "flamesentinel" }] }),
-      enemy("flamesentinel", { x: 13, y: 7, guardian: true }),
+      enemy("cinderWalker", { x: 9, y: 3, options: [{ kind: "cinderWalker" }, { kind: "flameSentinel" }] }),
+      enemy("flameSentinel", { x: 13, y: 7, guardian: true }),
       { type: "exit", x: 16, y: 8 },
     ],
   };
