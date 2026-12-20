@@ -1177,9 +1177,9 @@ function render() {
 
   switch (phase) {
     case "class":
-      if (!tutorialProgress && !testId && !launch.has("play")) {
+      if (!tutorialProgress && !testId) {
         showStep("Zum ersten Mal in der Ruine?", "Lerne Bewegung, Würfel und Abfangen in einem kurzen Übungskampf.");
-        actions.append(button("Tutorial spielen", beginTutorial, true), button("Direkt loslegen", () => {
+        actions.append(button("Tutorial spielen", beginTutorial, true), button("Direkt zur Deckwahl", () => {
           markTutorial("skipped");
           renderAfterAction();
         }));

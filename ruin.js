@@ -266,6 +266,7 @@ const Ruin = (() => {
       "##################",
     ],
     objects: [
+      { type: "chest", x: 3, y: 4, loot: { mode: "fixed", kind: "item", id: "potion" } },
       enemy("cinder", { x: 8, y: 6, guardian: true }),
       { type: "chest", x: 12, y: 6, loot: { mode: "random", pool: "mixed" } },
       { type: "door", x: 15, y: 4, to: "gate", guarded: true, label: "Zum Osttor" },
