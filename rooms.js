@@ -55,7 +55,48 @@ const RoomFiles = (() => {
 
   const widthLimit = 48;
   const heightLimit = 36;
+  const renamedEnemies = {
+    sentinel: "stoneSentinel",
+    cinder: "cinderWalker",
+    breaker: "basaltBreaker",
+    shell: "slateCreeper",
+    flamesentinel: "flameSentinel",
+    depths: "depthSentinel",
+    roots: "rootColossus",
+  };
   let database;
+
+  function currentEnemyKind(kind) {
+    return Object.hasOwn(renamedEnemies, kind) ? renamedEnemies[kind] : kind;
+  }
+
+  function migrateEnemyIds(data) {
+    for (const { room } of data.rooms) {
+      for (const object of room.objects) {
+        if (object.type !== "enemy") continue;
+        for (const choice of object.options ?? [object]) {
+          if (!choice.profile) choice.kind = currentEnemyKind(choice.kind);
+        }
+      }
+    }
+
+    const records = data.bestiary;
+    for (const [oldId, id] of Object.entries(renamedEnemies)) {
+      const old = records?.[oldId];
+      if (!old) continue;
+      const current = records[id];
+      if (!current) {
+        records[id] = old;
+      } else {
+        current.wins += old.wins;
+        for (const [move, effects] of Object.entries(old.seen)) {
+          current.seen[move] = [...new Set([...(current.seen[move] ?? []), ...effects])];
+        }
+      }
+      delete records[oldId];
+    }
+    return data;
+  }
 
   function legacyData() {
     try {
@@ -90,7 +131,7 @@ const RoomFiles = (() => {
       const read = store.get("library");
       let result;
       read.onsuccess = () => {
-        const data = read.result ?? legacyData();
+        const data = migrateEnemyIds(read.result ?? legacyData());
         result = change(data);
         store.put(data, "library");
       };
@@ -100,7 +141,7 @@ const RoomFiles = (() => {
   }
 
   function load() {
-    return transaction(data => data).catch(() => legacyData());
+    return transaction(data => data).catch(() => migrateEnemyIds(legacyData()));
   }
 
   function updateBestiary(records, opponent, seen, won) {
@@ -199,7 +240,8 @@ const RoomFiles = (() => {
 
   function readEnemyChoice(choice) {
     if (choice?.profile) return { profile: readEnemyProfile(choice.profile) };
-    if (Object.hasOwn(Ruin.enemies, choice?.kind)) return { kind: choice.kind };
+    const kind = currentEnemyKind(choice?.kind);
+    if (Object.hasOwn(Ruin.enemies, kind)) return { kind };
     throw new Error("Ein Gegnerprofil ist unbekannt.");
   }
 
