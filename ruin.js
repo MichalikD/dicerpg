@@ -336,34 +336,35 @@ const Ruin = (() => {
     return [poolFor(1, [first]), poolFor(2, [...lowerLevels, furnace]), bossLevel];
   }
 
-  const floors = {
-    moss: ["#394b43", "#3e5045", "#445347", "#435348", "#4a5749"],
-    ember: ["#574039", "#573d37", "#67483e", "#624338", "#5b4940"],
-    deep: ["#34464a", "#38494d", "#405257", "#3b4e54", "#425053"],
+  const floorThemes = ["moss", "ember", "deep"];
+  const floorVariants = 5;
+  const tileOverlays = { "~": "water", "^": "embers", o: "pillar" };
+  const objectSprites = {
+    chest: "chest", cache: "cache", spring: "spring", door: "door", fork: "door", inscription: "inscription",
   };
+  const sprites = new Map();
+  let artLoad;
 
-  const guardians = {
-    moss: { A: "#94ad78", B: "#587449", R: "#ffe59d", C: "#2b3733" },
-    stone: { A: "#98a68b", B: "#5e735f", R: "#ff9761", C: "#2b3733" },
-    basalt: { A: "#8e8792", B: "#55505d", R: "#f1ab6b", C: "#36323a" },
-    ember: { A: "#c08665", B: "#965742", R: "#ffe19c", C: "#3d302b" },
-    deep: { A: "#8ba6a8", B: "#4b6873", R: "#a6f1ed", C: "#29343a" },
-  };
-  const enemyPixels = [
-    ".....CCCC.....", "....CAAAAC....", "...CAAAAABC...",
-    "...CARBBRBC...", ".CCCAAAAAACCC.", "CAABCAAAAACBAC",
-    "CABBCAABAACBAC", "CBBBCAABBACBBC", "CBBCBBBBBBCCBC",
-    ".CC.CBCCCBC.C.", "....CBC.CBC...", "...CCCC.CCCC..",
-  ];
-  const heroPixels = [
-    "...OOO....", "..OHHHO...", ".OHMMHHO..", ".OHHHHHO..",
-    ".OHSPSO...", "..OSSO....", "..OCCO..T.", ".OCCCCOT..",
-    ".OCCCCOT..", "..OBBO....", "..OO.OO...",
-  ];
-  const heroColors = {
-    O: "#25332b", H: "#cb915b", M: "#eac783", S: "#ddaf85",
-    P: "#302a23", C: "#8cc29e", T: "#c5d8bb", B: "#5d755d",
-  };
+  function loadArt() {
+    const files = {
+      sprites: ["hero", ...Object.keys(hues).map(hue => `monster-${hue}`)],
+      tiles: ["wall", "moss-wall", "floor-moss-detail", ...Object.values(tileOverlays),
+        ...floorThemes.flatMap(theme => Array.from({ length: floorVariants }, (_, i) => `floor-${theme}-${i + 1}`))],
+      objects: [...new Set(Object.values(objectSprites)), "exit-open", "exit-locked", "torch"],
+    };
+    artLoad ??= Promise.all(Object.entries(files).flatMap(([folder, names]) => names.map(async name => {
+      const path = `assets/${folder}/${name}.png`;
+      const image = new Image();
+      image.src = path;
+      try {
+        await image.decode();
+        sprites.set(name, image);
+      } catch {
+        console.warn(`Grafik konnte nicht geladen werden: ${path}`);
+      }
+    })));
+    return artLoad;
+  }
   const key = (x, y) => `${x},${y}`;
 
   function walkable(level, x, y) {
@@ -398,14 +399,14 @@ const Ruin = (() => {
 
   function drawTools(canvas) {
     const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
     function box(color, x, y, width, height) {
       ctx.fillStyle = color;
       ctx.fillRect(x, y, width, height);
     }
-    function sprite(pixels, palette, x, y, scale = 1) {
-      pixels.forEach((row, dy) => [...row].forEach((pixel, dx) => {
-        if (palette[pixel]) box(palette[pixel], x + dx * scale, y + dy * scale, scale, scale);
-      }));
+    function sprite(name, x, y, scale = 1) {
+      const image = sprites.get(name);
+      if (image) ctx.drawImage(image, x, y, image.naturalWidth * scale, image.naturalHeight * scale);
     }
     function ellipse(color, x, y, rx, ry) {
       ctx.fillStyle = color;
@@ -422,47 +423,23 @@ const Ruin = (() => {
     box("#131b18", 0, 0, canvas.width, canvas.height);
     ctx.save();
     ctx.translate(-view.x, -view.y);
-    const stone = floors[level.theme] ?? floors.moss;
+    const theme = floorThemes.includes(level.theme) ? level.theme : "moss";
     tiles.forEach((row, y) => [...row].forEach((tile, x) => {
       const px = x * size;
       const py = y * size;
       const variation = (x * 41 + y * 67 + x * y * 31) % 97;
-      box("#293832", px, py, size, size);
-      box(stone[variation % stone.length], px + 1, py + 1, 15, 15);
-      box("#63715a", px + 2, py + 2, 9, 1);
-      box("#314039", px + 8, py + 11, 6, 1);
-      box("#52604d", px + 5, py + 6 + variation % 5, 2, 1);
-
       if (tile === "#" || tile === "m") {
-        box("#202d2a", px, py, size, size);
-        box("#354740", px + 1, py + 1, 14, 6);
-        box("#3d5147", px + 1, py + 2, 14, 1);
-        box("#263831", px + 6, py + 8, 9, 6);
-        if (tile === "m" || variation > 60) {
-          box("#405747", px + 2, py + 5, 9, 5);
-          box("#567458", px + 5, py + 6, 8, 2);
-          box("#77916a", px + 3, py + 7, 2, 1);
-          box("#4c6a51", px + 7, py + 10, 4, 3);
-        }
-      } else if (tile === "~") {
-        box("#2d4548", px + 2, py + 3, 12, 12);
-        box("#33565a", px + 4, py + 4, 9, 9);
+        sprite(tile === "m" || variation > 60 ? "moss-wall" : "wall", px, py);
+        return;
+      }
+
+      sprite(`floor-${theme}-${variation % floorVariants + 1}`, px, py);
+      const overlay = tileOverlays[tile] ?? (variation > 78 ? "floor-moss-detail" : null);
+      if (overlay) sprite(overlay, px, py);
+      if (tile === "~") {
         box("#68928a", px + 3 + (variation + time) % 4, py + 5, 5, 1);
-        box("#577b75", px + 7, py + 10, 5, 1);
       } else if (tile === "^") {
-        box("#63372a", px + 1, py + 1, 15, 15);
-        box("#a94929", px + 2, py + 3, 12, 10);
         box("#df7438", px + 3 + (time + variation) % 4, py + 5, 6, 2);
-        box("#f3b767", px + 8, py + 10, 4, 1);
-      } else if (tile === "o") {
-        box("#26342e", px + 2, py + 11, 13, 5);
-        box("#5c6757", px + 4, py + 3, 8, 11);
-        box("#7d8772", px + 4, py + 3, 8, 3);
-        box("#a6aa87", px + 5, py + 3, 4, 1);
-        box("#3f5145", px + 5, py + 10, 6, 2);
-      } else if (variation > 78) {
-        box("#6c8561", px + 1, py + 12, 5, 2);
-        box("#80946c", px + 3, py + 10, 1, 3);
       }
     }));
 
@@ -474,8 +451,7 @@ const Ruin = (() => {
       glow.addColorStop(0, "#ffb8605e");
       glow.addColorStop(1, "#ffb86000");
       box(glow, px - radius, 0, radius * 2, 70);
-      box("#764f37", px - 2, 29, 4, 5);
-      box("#ec9855", px - 2, 25, 4, 5);
+      sprite("torch", px - 8, 20);
       box("#ffd582", px, 23 + time % 2, 2, 4);
     }
 
@@ -484,40 +460,18 @@ const Ruin = (() => {
       const x = object.x * size;
       const y = object.y * size;
       if (object.type === "enemy") {
-        sprite(enemyPixels, guardians[object.hue], x + 1, y + 3);
+        sprite(`monster-${object.hue}`, x + 1, y + 3);
         if (object.rank !== "standard") box(object.rank === "boss" ? "#ff9472" : "#f1c97e", x + 6, y + 2, 4, 2);
-      } else if (object.type === "chest" || object.type === "cache") {
-        box("#212720", x + 2, y + 7, 12, 8);
-        box(object.type === "cache" ? "#8faca6" : "#a47c51", x + 3, y + 6, 10, 4);
-        box("#765135", x + 3, y + 10, 10, 4);
-        box("#efbe72", x + 7, y + 9, 2, 4);
-      } else if (object.type === "spring") {
-        box("#1b3039", x + 1, y + 6, 14, 8);
-        box("#70b7ab", x + 3, y + 7, 10, 4);
-        box("#bdf4d4", x + 6, y + 4 + time % 3, 4, 2);
-      } else if (object.type === "door" || object.type === "fork") {
-        box("#1a2821", x + 2, y + 1, 12, 14);
-        box("#e7bb72", x + 2, y + 1, 12, 2);
-        box("#73826b", x + 2, y + 3, 2, 11);
-        box("#73826b", x + 12, y + 3, 2, 11);
-        box("#b19368", x + 4, y + 12, 8, 2);
-      } else if (object.type === "inscription") {
-        box("#2d3932", x + 4, y + 4, 9, 10);
-        box("#a4b09a", x + 4, y + 3, 8, 8);
-        box("#526452", x + 6, y + 5, 4, 1);
-        box("#526452", x + 6, y + 7, 3, 1);
       } else {
-        box("#1b2724", x + 2, y + 2, 12, 13);
-        for (let stair = 0; stair < 3; stair++) {
-          box(unlocked ? "#a7d6bb" : "#877967", x + 4, y + 5 + stair * 3, 8, 2);
-        }
+        sprite(objectSprites[object.type] ?? (unlocked ? "exit-open" : "exit-locked"), x, y);
+        if (object.type === "spring") box("#bdf4d4", x + 6, y + 4 + time % 3, 4, 2);
       }
     }
 
     const x = hero.x * size + 8;
     const y = hero.y * size + 10;
     box("#25322e", x - 6, y + 5, 12, 3);
-    sprite(heroPixels, heroColors, x - 5, y - 5);
+    sprite("hero", x - 5, y - 5);
 
     tiles.forEach((row, y) => [...row].forEach((_, x) => {
       const tile = key(x, y);
@@ -549,14 +503,14 @@ const Ruin = (() => {
     ellipse("#18221d", 284, 115, 58, 12);
     ellipse(mood[1], 100, 143, 67, 13);
     ellipse(mood[1], 284, 111, 58, 12);
-    sprite(heroPixels, heroColors, 63 + (pose.hero ?? 0), 67, 7);
+    sprite("hero", 63 + (pose.hero ?? 0), 67, 7);
     if (!defeated) {
       const scale = opponent.rank === "boss" ? 7 : 6;
       const x = 284 - 7 * scale + (pose.enemy ?? 0);
-      sprite(enemyPixels, guardians[opponent.hue], x, 114 - 12 * scale, scale);
+      sprite(`monster-${opponent.hue}`, x, 114 - 12 * scale, scale);
       if (opponent.rank !== "standard") box(opponent.rank === "boss" ? "#ff9472" : "#f1c97e", x + 6 * scale, 114 - 12 * scale, 2 * scale, scale / 2);
     }
   }
 
-  return { size, sightRadius, ranks, hues, enemies, enemy, createRun, pickEnemies, walkable, visibleTiles, nearbyEnemies, paint, paintBattle };
+  return { size, sightRadius, ranks, hues, enemies, enemy, createRun, pickEnemies, walkable, visibleTiles, nearbyEnemies, loadArt, paint, paintBattle };
 })();

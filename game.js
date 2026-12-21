@@ -125,13 +125,12 @@ let floorIndex = 0;
 let runLevels = Ruin.createRun();
 const launch = new URLSearchParams(location.search);
 const testId = launch.get("test");
-let runMode = launch.get("play") === "campaign" ? "campaign" : "curated";
+const campaigns = new Map();
+const requestedCampaign = launch.get("play");
+let runMode = "curated";
 let selectedChest = null;
 let lootMessage = "";
-let authored;
 let ownRooms;
-let campaignRooms;
-let campaignReady;
 let testRoom;
 let nextFloor = null;
 let nextUpgrade = false;
@@ -345,10 +344,12 @@ function renderSeedSetup() {
   modes.append(new Option("Mitgelieferte Räume", "curated"));
   const pool = new Option("Mitgelieferte und eigene Räume", "mixed");
   pool.disabled = !ownRooms.length;
-  const campaign = new Option(authored.campaignName || "Eigene Kampagne", "campaign");
-  campaign.disabled = !campaignReady;
-  modes.append(pool, campaign);
-  if (!campaignReady && runMode === "campaign") runMode = "curated";
+  modes.append(pool);
+  for (const [id, campaign] of campaigns) {
+    const option = new Option(campaign.name, id);
+    option.disabled = !campaign.ready;
+    modes.append(option);
+  }
   modes.value = runMode;
   modes.addEventListener("change", () => { runMode = modes.value; });
   panel.append(label, input, hint, roll, modeLabel, modes);
@@ -378,8 +379,8 @@ function beginTutorial() {
 function beginRun(selectedClass) {
   runSeed = seedDraft.trim() ? parseSeed(seedDraft) : freshSeed();
   if (!runSeed) return;
-  const rooms = testRoom ? [testRoom] : runMode === "campaign" && campaignReady ? campaignRooms
-    : Ruin.createRun(seededRandom("layout"), runMode === "mixed" ? ownRooms : []);
+  const rooms = testRoom ? [testRoom] : campaigns.get(runMode)?.rooms ??
+    Ruin.createRun(seededRandom("layout"), runMode === "mixed" ? ownRooms : []);
   runLevels = Ruin.pickEnemies(rooms, seededRandom("encounter-layout"));
   deck = [...selectedClass.faces];
   collection = {};
@@ -586,8 +587,8 @@ function moveTo(next) {
       const remaining = level.objects.filter(item => item.guardian && !cleared.has(item));
       notice = `Ausgang versiegelt. Besiege zuerst: ${remaining.map(item => item.name).join(", ")}.`;
     } else {
-      const inCampaign = runMode === "campaign" && !testRoom && !tutorial;
-      const transition = inCampaign ? RoomFiles.campaignExit(authored.links, runLevels.length, floorIndex, object)
+      const campaign = !testRoom && !tutorial ? campaigns.get(runMode) : null;
+      const transition = campaign ? RoomFiles.campaignExit(campaign.links, runLevels.length, floorIndex, object)
         : { destination: floorIndex + 1 < runLevels.length ? floorIndex + 1 : null, shop: true, upgrade: true };
       if (transition.custom) {
         pendingExit = transition;
@@ -1193,7 +1194,7 @@ function render() {
         break;
       }
       showStep("Startwürfel wählen", testId ? "Dieser Testraum fehlt oder ist noch nicht spielbar."
-        : launch.get("play") === "campaign" && !campaignReady ? "Die Kampagne enthält keinen vollständigen spielbaren Raumablauf." : "");
+        : campaigns.get(requestedCampaign)?.ready === false ? "Die Kampagne enthält keinen vollständigen spielbaren Raumablauf." : "");
 
       renderSeedSetup();
       for (const candidate of classes) {
@@ -1441,7 +1442,7 @@ function render() {
       for (const choice of upgrades) actions.append(button(choice.label, () => upgrade(choice)));
       break;
     case "finished":
-      const title = tutorial ? "Tutorial abgeschlossen" : testRoom ? "Raumtest abgeschlossen" : runMode === "campaign" ? "Kampagne abgeschlossen" : "Ruine durchquert";
+      const title = tutorial ? "Tutorial abgeschlossen" : testRoom ? "Raumtest abgeschlossen" : campaigns.has(runMode) ? "Kampagne abgeschlossen" : "Ruine durchquert";
       showStep(title, `Du erreichst den Ausgang mit ${health} LP und ${gold} Gold.`);
       actions.append(button(tutorial ? "Zum Hauptspiel" : "Neuer Lauf", reset, true));
       break;
@@ -1574,13 +1575,18 @@ document.addEventListener("keydown", event => {
   }
 });
 
-RoomFiles.load().then(saved => {
-  authored = saved;
+Promise.all([RoomFiles.load(), Ruin.loadArt()]).then(([saved]) => {
   bestiary = saved.bestiary ?? {};
-  ownRooms = authored.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
-  campaignRooms = authored.order.map(id => RoomFiles.playable(authored.rooms.find(entry => entry.id === id)?.room));
-  campaignReady = RoomFiles.campaignIssues(campaignRooms, authored.links).length === 0;
-  testRoom = testId ? RoomFiles.playable(authored.rooms.find(entry => entry.id === testId)?.room) : null;
+  ownRooms = saved.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
+  const bundled = RoomFiles.decode(EmberLabyrinth);
+  const bundledRooms = bundled.rooms.map(RoomFiles.playable);
+  campaigns.set("emberLabyrinth", { name: bundled.name, rooms: bundledRooms, links: bundled.links,
+    ready: RoomFiles.campaignIssues(bundledRooms, bundled.links).length === 0 });
+  const customRooms = saved.order.map(id => RoomFiles.playable(saved.rooms.find(entry => entry.id === id)?.room));
+  campaigns.set("campaign", { name: saved.campaignName || "Eigene Kampagne", rooms: customRooms, links: saved.links,
+    ready: RoomFiles.campaignIssues(customRooms, saved.links).length === 0 });
+  if (campaigns.get(requestedCampaign)?.ready) runMode = requestedCampaign;
+  testRoom = testId ? RoomFiles.playable(saved.rooms.find(entry => entry.id === testId)?.room) : null;
   if (testRoom) get("maker-link").href = `maker.html?room=${encodeURIComponent(testId)}`;
   reset();
 });
