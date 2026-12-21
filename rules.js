@@ -2,57 +2,57 @@
 
 const Rules = (() => {
   const baseStats = { life: 22, damage: 0, initiative: 1 };
-  const initialFaces = ["blade", "fire", "shield", "heal", "blade", "fire"];
+  const initialFaces = ["bladeStrike", "fireBurst", "raiseShield", "healing", "bladeStrike", "fireBurst"];
   const dice = { w6: 6, w20: 20 };
   const effects = { armorTurns: 2, maxArmor: 6, burnDamage: 2, stagger: 3, extinguishAt: 11 };
   const guard = { cost: 2, block: 2 };
   const actions = {
-    blade: { name: "Klingenhieb", symbol: "⚔", impact: [4, 6, 8], effect: "Schaden",
+    bladeStrike: { name: "Klingenhieb", symbol: "⚔", impact: [4, 6, 8], effect: "Schaden",
       status: "break", threshold: 16,
       trait: "Brechen ab W20 16",
       detail: "Ab W20 16: Der Gegner ist gebrochen. Sein nächster Schadensangriff ist um bis zu 3 schwächer." },
-    fire: { name: "Feuerstoß", symbol: "🔥", impact: [1, 3, 5], effect: "Schaden",
+    fireBurst: { name: "Feuerstoß", symbol: "🔥", impact: [1, 3, 5], effect: "Schaden",
       status: "burn", threshold: 7,
       trait: "Brand ab W20 7",
       detail: "Ab W20 7 setzt der Feuerstoß den Gegner in Brand. Nach seinem Zug würfelt er auf Löschen. Ab W20 11 erlischt der Brand, sonst verliert er 2 LP." },
-    frost: { name: "Kältekristall", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
+    coldCrystal: { name: "Kältekristall", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
       status: "freeze", threshold: 16,
       trait: "Einfrieren ab W20 16",
       detail: "Ab W20 16 friert der Gegner ein und setzt seine nächste Aktion aus. Ein bestehender Brand kann weiterwirken." },
-    cool: { name: "Kühlstoß", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
+    coolingBlast: { name: "Kühlstoß", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
       status: "extinguish", threshold: 7,
       trait: "Löscht deinen Brand ab W20 7",
       detail: "Ab W20 7 löscht der Kühlstoß deinen Brand, bevor ein Löschwurf nötig wird." },
-    feint: { name: "Klingenfinte", symbol: "↗", impact: [1, 3, 5], effect: "Schaden",
+    bladeFeint: { name: "Klingenfinte", symbol: "↗", impact: [1, 3, 5], effect: "Schaden",
       status: "strip", threshold: 7,
       trait: "Entfernt Panzer ab W20 7",
       detail: "Ab W20 7 entfernt die Finte den aktuellen Panzer des Gegners, bevor sie Schaden verursacht." },
-    shield: { name: "Schild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung",
+    raiseShield: { name: "Schild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung",
       trait: "Hält 2 Gegneraktionen",
       detail: "Rüstung fängt Schaden ab und hält zwei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Wert aus übriger und neu gewürfelter Rüstung und startet die Dauer neu." },
-    iron: { name: "Eisenschild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3,
+    ironShield: { name: "Eisenschild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3,
       trait: "Hält 3 Gegneraktionen",
       detail: "Rüstung fängt Schaden ab und hält drei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Rüstungswert und startet seine eigene Dauer." },
-    heal: { name: "Heilung", symbol: "✚", impact: [2, 4, 6], effect: "Heilung",
+    healing: { name: "Heilung", symbol: "✚", impact: [2, 4, 6], effect: "Heilung",
       detail: "Stellt sofort LP bis zum Maximum wieder her." },
     emberLance: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden",
       detail: "Verursacht sofort Schaden. Ein hoher W20-Wurf entfaltet die volle Wirkung." },
-    renew: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung",
+    lifeSpring: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung",
       detail: "Stellt sofort LP bis zum Maximum wieder her." },
-    light: { name: "Hieb", symbol: "⚔", impact: [3, 4, 5], effect: "Schaden" },
-    heavy: { name: "Wuchthieb", symbol: "⚔", impact: [5, 6, 7], effect: "Schaden" },
-    wait: { name: "Ausholen", symbol: "↗", effect: "Vorbereitung", prepares: "charged" },
-    breakPrep: { name: "Brechhieb vorbereiten", symbol: "↗", effect: "Vorbereitung", prepares: "breaker" },
-    breaker: { name: "Brechhieb", symbol: "⚔", impact: [5, 6, 7], effect: "Schaden",
+    strike: { name: "Hieb", symbol: "⚔", impact: [3, 4, 5], effect: "Schaden" },
+    powerStrike: { name: "Wuchthieb", symbol: "⚔", impact: [5, 6, 7], effect: "Schaden" },
+    windUp: { name: "Ausholen", symbol: "↗", effect: "Vorbereitung", prepares: "heavyBlow" },
+    prepareBreakingStrike: { name: "Brechhieb vorbereiten", symbol: "↗", effect: "Vorbereitung", prepares: "breakingStrike" },
+    breakingStrike: { name: "Brechhieb", symbol: "⚔", impact: [5, 6, 7], effect: "Schaden",
       status: "break", needsHit: true, trait: "Bricht bei LP-Verlust" },
-    ward: { name: "Panzerhaltung", symbol: "🛡", impact: [3, 3, 3], effect: "Rüstung",
+    armoredStance: { name: "Panzerhaltung", symbol: "🛡", impact: [3, 3, 3], effect: "Rüstung",
       armorTurns: 0, trait: "Hält bis zum Verbrauch",
       detail: "Setzt die Rüstung auf 3. Sie hält bis zum Verbrauch." },
-    charged: { name: "Schwerer Schlag", symbol: "⚔", impact: [8, 9, 10], effect: "Schaden" },
+    heavyBlow: { name: "Schwerer Schlag", symbol: "⚔", impact: [8, 9, 10], effect: "Schaden" },
     emberStrike: { name: "Gluthieb", symbol: "🔥", impact: [3, 4, 5], effect: "Schaden",
       status: "burn", threshold: 7, needsHit: true, trait: "Brand bei LP-Verlust ab W20 7" },
   };
-  const defaultAttacks = ["light", "heavy", "wait"];
+  const defaultAttacks = ["strike", "powerStrike", "windUp"];
   const statusDescription = {
     extinguish: "Löscht den eigenen Brand", burn: "Setzt das Ziel in Brand", break: "Bricht das Ziel",
     freeze: "Friert das Ziel für seine nächste Aktion ein", strip: "Entfernt die gegnerische Rüstung vor dem Treffer",
@@ -76,9 +76,6 @@ const Rules = (() => {
     return Math.min(maxHealth - health, items.potion.heal);
   }
 
-  const playerActionId = id => id === "ember" ? "emberLance" : id;
-  const enemyActionId = id => id === "ember" ? "emberStrike" : id;
-
   function preparationText(action) {
     return `${actions[action.prepares].name} vorbereitet`;
   }
@@ -95,7 +92,7 @@ const Rules = (() => {
   }
 
   function chooseIntent(opponent, random, previous) {
-    const moves = (opponent.attacks ?? defaultAttacks).map(enemyActionId);
+    const moves = opponent.attacks ?? defaultAttacks;
     const choices = actions[previous]?.effect === "Rüstung" && moves.some(id => actions[id].effect !== "Rüstung")
       ? moves.filter(id => actions[id].effect !== "Rüstung") : moves;
     return choices[Math.floor(random() * choices.length)];
@@ -106,11 +103,12 @@ const Rules = (() => {
   }
 
   function enemyActions(opponent, { damage = true, seen } = {}) {
-    const choices = (opponent.attacks ?? defaultAttacks).map(enemyActionId);
+    const choices = opponent.attacks ?? defaultAttacks;
     return [...new Set(choices)].flatMap(id => {
-      const observed = seen?.[id] ?? (id === "emberStrike" ? seen?.ember : undefined);
+      const observed = seen?.[id];
       if (seen && !observed) return [];
       const action = actions[id];
+      if (!action) return [];
       const move = action.prepares ? actions[action.prepares] : action;
       const parts = [];
       if (action.prepares) parts.push(`Kündigt ${move.name} für den nächsten Zug an.`);
@@ -183,7 +181,7 @@ const Rules = (() => {
   }
 
   function abilityFor(fight) {
-    return actions[fight.heroCharged ?? playerActionId(fight.faces[fight.roll.w6 - 1])];
+    return actions[fight.heroCharged ?? fight.faces[fight.roll.w6 - 1]];
   }
 
   function rollTier(w20) {
@@ -419,6 +417,6 @@ const Rules = (() => {
     return { round, before, frames, reactionIndex: enemyResponse() };
   }
 
-  return { baseStats, initialFaces, dice, guard, effects, actions, playerActionId, enemyActionId, actionDetail, beginFight, validRoll, commitRoll,
+  return { baseStats, initialFaces, dice, guard, effects, actions, actionDetail, beginFight, validRoll, commitRoll,
     reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, initiative, enemyOpening, items, canUseItem, potionRecovery, rollTier };
 })();

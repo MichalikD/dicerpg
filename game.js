@@ -44,9 +44,9 @@ const upgrades = [
 
 const classes = [
   { name: "Abenteurer", faces: Rules.initialFaces, summary: "2 Klingenhiebe · 2 Feuerstöße · Schild · Heilung" },
-  { name: "Schildwächter", faces: ["blade", "blade", "fire", "shield", "shield", "heal"],
+  { name: "Schildwächter", faces: ["bladeStrike", "bladeStrike", "fireBurst", "raiseShield", "raiseShield", "healing"],
     summary: "2 Klingenhiebe · Feuerstoß · 2 Schilde · Heilung" },
-  { name: "Brandwirker", faces: ["fire", "fire", "fire", "blade", "shield", "heal"],
+  { name: "Brandwirker", faces: ["fireBurst", "fireBurst", "fireBurst", "bladeStrike", "raiseShield", "healing"],
     summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
 ];
 const tutorialKey = "dicerpg.tutorial";
@@ -65,7 +65,7 @@ const tutorialRoom = {
   ],
   objects: [
     { type: "chest", x: 3, y: 3, loot: { mode: "fixed", kind: "item", id: "potion" } },
-    Ruin.enemy("mossling", { name: "Übungswächter", health: 13, x: 8, y: 3, guardian: true, attacks: ["wait", "light", "heavy"], gold: 0 }),
+    Ruin.enemy("mossling", { name: "Übungswächter", health: 13, x: 8, y: 3, guardian: true, attacks: ["windUp", "strike", "powerStrike"], gold: 0 }),
     { type: "exit", x: 11, y: 3 },
   ],
 };
@@ -87,7 +87,7 @@ function markTutorial(progress) {
   }
 }
 
-const shop = { copy: 4, extra: ["bomb", "salt", "blade", "fire", "shield", "heal", "frost", "feint"] };
+const shop = { copy: 4, extra: ["bomb", "salt", "bladeStrike", "fireBurst", "raiseShield", "healing", "coldCrystal", "bladeFeint"] };
 
 function seedCode(values) {
   return values.map(value => String(value).padStart(2, "0")).join("-");

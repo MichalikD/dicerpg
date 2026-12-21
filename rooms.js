@@ -10,8 +10,7 @@ const RoomFiles = (() => {
     if (loot?.mode === "random" && Object.hasOwn(lootPools, loot.pool)) return { mode: "random", pool: loot.pool };
     if (loot?.mode === "fixed") {
       const catalog = loot.kind === "item" ? Rules.items : loot.kind === "ability" ? Rules.actions : {};
-      const id = loot.kind === "ability" ? Rules.playerActionId(loot.id) : loot.id;
-      if (Object.hasOwn(catalog, id)) return { mode: "fixed", kind: loot.kind, id };
+      if (Object.hasOwn(catalog, loot.id)) return { mode: "fixed", kind: loot.kind, id: loot.id };
     }
     throw new Error("Die Truhe enthält eine unbekannte Beute oder einen unbekannten Beutepool.");
   }
@@ -26,9 +25,9 @@ const RoomFiles = (() => {
   }
 
   const lootTiers = [
-    { name: "Gewöhnlich", items: ["potion"], abilities: ["blade", "fire", "shield", "heal"] },
-    { name: "Ungewöhnlich", items: ["salt"], abilities: ["feint", "cool", "frost"] },
-    { name: "Selten", items: ["bomb"], abilities: ["iron", "emberLance", "renew"] },
+    { name: "Gewöhnlich", items: ["potion"], abilities: ["bladeStrike", "fireBurst", "raiseShield", "healing"] },
+    { name: "Ungewöhnlich", items: ["salt"], abilities: ["bladeFeint", "coolingBlast", "coldCrystal"] },
+    { name: "Selten", items: ["bomb"], abilities: ["ironShield", "emberLance", "lifeSpring"] },
   ];
 
   function lootQuality(w20) {
@@ -49,7 +48,7 @@ const RoomFiles = (() => {
       return candidates.length ? [candidates[Math.floor(random() * candidates.length)]] : [{ kind: "gold", amount: 2 }];
     }
     const loot = chest.type === "chest" ? [{ kind: "item", id: chest.item ?? "potion" }] : [];
-    const bonusPool = ["feint", "heal", "shield"];
+    const bonusPool = ["bladeFeint", "healing", "raiseShield"];
     const bonus = chest.rewards ?? (random() < .35 ? [bonusPool[Math.floor(random() * bonusPool.length)]] : []);
     return [...loot, ...bonus.map(id => ({ kind: "ability", id }))];
   }
@@ -71,18 +70,12 @@ const RoomFiles = (() => {
     return Object.hasOwn(renamedEnemies, kind) ? renamedEnemies[kind] : kind;
   }
 
-  function migrateIds(data) {
+  function migrateEnemyIds(data) {
     for (const { room } of data.rooms) {
       for (const object of room.objects) {
-        if (object.type === "chest" && object.loot?.kind === "ability") object.loot.id = Rules.playerActionId(object.loot.id);
         if (object.type !== "enemy") continue;
         for (const choice of object.options ?? [object]) {
-          if (choice.profile) {
-            choice.profile.attacks = choice.profile.attacks.map(Rules.enemyActionId);
-            if (choice.profile.rewards) choice.profile.rewards = choice.profile.rewards.map(Rules.playerActionId);
-          } else {
-            choice.kind = currentEnemyKind(choice.kind);
-          }
+          if (!choice.profile) choice.kind = currentEnemyKind(choice.kind);
         }
       }
     }
@@ -101,13 +94,6 @@ const RoomFiles = (() => {
         }
       }
       delete records[oldId];
-    }
-    for (const { profile, seen } of Object.values(records ?? {})) {
-      if (profile.attacks) profile.attacks = profile.attacks.map(Rules.enemyActionId);
-      if (Object.hasOwn(seen, "ember")) {
-        seen.emberStrike = [...new Set([...(seen.emberStrike ?? []), ...seen.ember])];
-        delete seen.ember;
-      }
     }
     return data;
   }
@@ -145,7 +131,7 @@ const RoomFiles = (() => {
       const read = store.get("library");
       let result;
       read.onsuccess = () => {
-        const data = migrateIds(read.result ?? legacyData());
+        const data = migrateEnemyIds(read.result ?? legacyData());
         result = change(data);
         store.put(data, "library");
       };
@@ -155,7 +141,7 @@ const RoomFiles = (() => {
   }
 
   function load() {
-    return transaction(data => data).catch(() => migrateIds(legacyData()));
+    return transaction(data => data).catch(() => migrateEnemyIds(legacyData()));
   }
 
   function updateBestiary(records, opponent, seen, won) {
@@ -235,9 +221,7 @@ const RoomFiles = (() => {
 
   function readEnemyProfile(value) {
     const name = typeof value?.name === "string" ? value.name.trim() : "";
-    const { id, rank, hue, health, initiative, power, gold, milestones } = value ?? {};
-    const attacks = Array.isArray(value?.attacks) ? value.attacks.map(Rules.enemyActionId) : null;
-    const rewards = Array.isArray(value?.rewards) ? value.rewards.map(Rules.playerActionId) : value?.rewards;
+    const { id, rank, hue, health, initiative, power, gold, attacks, milestones, rewards } = value ?? {};
     const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
     if (!name || name.length > 60 || typeof id !== "string" ||
       !/^custom-[a-f0-9-]{36}$/.test(id) || !Object.hasOwn(Ruin.ranks, rank) || !Object.hasOwn(Ruin.hues, hue) ||

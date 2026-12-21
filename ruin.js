@@ -10,15 +10,15 @@ const Ruin = (() => {
   };
   const hues = { moss: "Moos", stone: "Stein", basalt: "Basalt", ember: "Glut", deep: "Schiefer" };
   const enemies = {
-    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["light", "light", "heavy", "wait"] },
-    stoneSentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["light", "heavy", "wait", "wait"] },
-    cinderWalker: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["emberStrike", "emberStrike", "light", "wait"] },
-    basaltBreaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["breakPrep", "light", "light", "heavy"] },
-    slateCreeper: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["light", "light", "heavy", "ward"] },
-    flameSentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, attacks: ["emberStrike", "emberStrike", "wait", "light"], rewards: ["cool"] },
-    depthSentinel: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, attacks: ["ward", "heavy", "light"], rewards: ["renew"] },
-    rootColossus: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, attacks: ["light", "emberStrike", "heavy", "wait"] },
-    mob: { rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, hue: "moss", gold: 10, attacks: ["light", "light", "light", "light"] },
+    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["strike", "strike", "powerStrike", "windUp"] },
+    stoneSentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["strike", "powerStrike", "windUp", "windUp"] },
+    cinderWalker: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["emberStrike", "emberStrike", "strike", "windUp"] },
+    basaltBreaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["prepareBreakingStrike", "strike", "strike", "powerStrike"] },
+    slateCreeper: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["strike", "strike", "powerStrike", "armoredStance"] },
+    flameSentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, attacks: ["emberStrike", "emberStrike", "windUp", "strike"], rewards: ["coolingBlast"] },
+    depthSentinel: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, attacks: ["armoredStance", "powerStrike", "strike"], rewards: ["lifeSpring"] },
+    rootColossus: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, attacks: ["strike", "emberStrike", "powerStrike", "windUp"] },
+    mob: { rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, hue: "moss", gold: 10, attacks: ["strike", "strike", "strike", "strike"] },
   };
 
   function enemy(kind, fields) {
@@ -94,7 +94,7 @@ const Ruin = (() => {
         ],
         objects: [
           enemy("slateCreeper", { x: 8, y: 5, guardian: true }),
-          { type: "cache", x: 12, y: 5, rewards: ["iron", "feint"] },
+          { type: "cache", x: 12, y: 5, rewards: ["ironShield", "bladeFeint"] },
           { type: "door", x: 13, y: 7, to: "spring", guarded: true, label: "Moosquelle" },
           { type: "door", x: 15, y: 5, to: "gate", guarded: true, label: "Zum Osttor" },
         ],
@@ -230,7 +230,7 @@ const Ruin = (() => {
       ],
       objects: [
         enemy("slateCreeper", { x: 12, y: 5 }),
-        { type: "chest", x: 15, y: 6, item: "bomb", rewards: ["frost"] },
+        { type: "chest", x: 15, y: 6, item: "bomb", rewards: ["coldCrystal"] },
         { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
       ],
     },
@@ -254,7 +254,7 @@ const Ruin = (() => {
         { type: "door", x: 1, y: 2, to: "hall", arrival: { x: 4, y: 9 }, label: "Zurück zu den Mooshallen" },
         { type: "inscription", x: 6, y: 5, text: "Jedes Glutfeld kostet 1 LP. Am Rand führt ein sicherer Weg um die Glut." },
         enemy("basaltBreaker", { x: 13, y: 6 }),
-        { type: "chest", x: 15, y: 5, item: "salt", rewards: ["cool"] },
+        { type: "chest", x: 15, y: 5, item: "salt", rewards: ["coolingBlast"] },
       ],
     },
   ];
