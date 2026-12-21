@@ -268,19 +268,19 @@ function showEnemyProfile(placement, cell) {
 const enemyEditor = byId("enemy-editor");
 const enemyStats = ["health", "initiative", "power", "gold"];
 const milestoneInputs = ["entry", "actions", "stats"].map(key => byId(`milestone-${key}`));
-const enemyMoves = Object.entries(Rules.enemyMoves).map(([id, name]) => {
+const enemyMoves = Object.entries(Rules.actions).map(([id, action]) => {
   const label = document.createElement("label");
   const input = document.createElement("input");
   input.type = "number";
   input.min = 0;
   input.max = 5;
-  label.append(name, input);
+  label.append(action.name, input);
   byId("enemy-moves").append(label);
   return [id, input];
 });
 byId("enemy-rank").replaceChildren(...Object.entries(Ruin.ranks).map(([id, rank]) => new Option(rank.name, id)));
 byId("enemy-hue").replaceChildren(...Object.entries(Ruin.hues).map(([id, name]) => new Option(name, id)));
-byId("enemy-reward").replaceChildren(new Option("Keine", ""), ...Object.entries(Rules.abilities)
+byId("enemy-reward").replaceChildren(new Option("Keine", ""), ...Object.entries(Rules.actions)
   .map(([id, ability]) => new Option(ability.name, id)));
 
 function enemyChoices() {
@@ -405,7 +405,7 @@ function renderLootChoices() {
   } else if (lootMode.value === "random") {
     Object.entries(RoomFiles.lootPools).forEach(([id, name]) => lootContent.add(new Option(name, id)));
   } else {
-    for (const [kind, name, catalog] of [["item", "Verbrauchsitems", Rules.items], ["ability", "W6-Fähigkeiten", Rules.abilities]]) {
+    for (const [kind, name, catalog] of [["item", "Verbrauchsitems", Rules.items], ["ability", "W6-Fähigkeiten", Rules.actions]]) {
       const group = document.createElement("optgroup");
       group.label = name;
       for (const [id, entry] of Object.entries(catalog)) group.append(new Option(entry.name, `${kind}:${id}`));
@@ -419,10 +419,11 @@ function renderLootChoices() {
 
 function updateLootDetail() {
   const [kind, id] = lootContent.value.split(":");
+  const action = Rules.actions[id];
   byId("loot-detail").textContent = lootMode.value === "legacy"
     ? "Der Gegenstand ist fest. Der Run-Seed bestimmt, ob mit 35 % Chance eine Fähigkeit dazukommt."
     : lootMode.value === "random" ? "Der Run-Seed zieht einen Fund aus diesem Pool."
-      : kind === "item" ? Rules.items[id]?.summary ?? "" : Rules.abilities[id]?.detail ?? "";
+      : kind === "item" ? Rules.items[id]?.summary ?? "" : action ? Rules.actionDetail(action) : "";
 }
 
 lootMode.addEventListener("change", renderLootChoices);

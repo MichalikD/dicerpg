@@ -409,14 +409,14 @@ function purchase(id) {
     gold -= shop.copy;
     inspectedAbility = id;
     inspectedFace = null;
-    shopMessage = `${Rules.abilities[id].name} gekauft.`;
+    shopMessage = `${Rules.actions[id].name} gekauft.`;
   }
   boughtItems.add(id);
   renderAfterAction();
 }
 
 function usableCombatItems() {
-  if (playback || rollReveal || !["ability", "action"].includes(fight?.phase)) return [];
+  if (playback || rollReveal || fight?.heroFrozen || !["ability", "action"].includes(fight?.phase)) return [];
   return Object.keys(inventory).filter(id => inventory[id] &&
     Rules.canUseItem(id, fight.hero, stats.life, true, fight.heroBurning));
 }
@@ -723,7 +723,7 @@ async function revealRoll(target) {
 
 function commitRound(values) {
   if (!fight || rollReveal || !Rules.commitRoll(fight, values)) return;
-  revealRoll("both");
+  revealRoll(fight.heroCharged ? "w20" : "both");
 }
 
 function commitVeto(target, values) {
@@ -928,7 +928,7 @@ function finishCombatTurn() {
     gold += fight.opponent.gold;
     const choices = battleRewards();
     if (choices.length === 1 && collectAbility(choices[0])) {
-      battleLoot = `${Rules.abilities[choices[0]].name} zur Sammlung hinzugefügt.`;
+      battleLoot = `${Rules.actions[choices[0]].name} zur Sammlung hinzugefügt.`;
     }
   }
   renderAfterAction();
@@ -995,7 +995,7 @@ function clearRewardSelection() {
 function renderFaces() {
   faces.replaceChildren();
   (deckDraft ?? deck).forEach((id, index) => {
-    const ability = Rules.abilities[id];
+    const ability = Rules.actions[id];
     const item = document.createElement("li");
     const number = index + 1;
     const editing = journey === "deck";
@@ -1028,18 +1028,22 @@ function renderFaces() {
     top.append(icon);
     const values = document.createElement("span");
     values.className = "face-values";
-    values.textContent = ability ? `${Rules.impact(ability, stats).join(" / ")} ${ability.effect}` : "";
+    values.textContent = ability ? [Rules.impact(ability, stats).join(" / "), ability.effect].filter(Boolean).join(" ") : "";
     face.append(top, ability?.name ?? "Leer", values);
     if (ability?.trait) {
       const trait = document.createElement("span");
       trait.className = "face-values";
       trait.textContent = ability.trait;
       face.append(trait);
-      face.title = ability.detail;
     }
+    if (ability) face.title = Rules.actionDetail(ability);
     item.append(face);
     faces.append(item);
   });
+}
+
+function armorStatus(amount, turns, action) {
+  return turns ? `${amount} Rüstung · ${turns} ${action}${turns === 1 ? "" : "en"}` : `${amount} Rüstung`;
 }
 
 function leaveBattle(loot = battleLoot) {
@@ -1056,7 +1060,7 @@ function leaveBattle(loot = battleLoot) {
 function renderAbilityInspector() {
   const panel = get("ability-inspector");
   const confirm = get("confirm-reward");
-  const ability = Rules.abilities[inspectedAbility];
+  const ability = Rules.actions[inspectedAbility];
   panel.hidden = !ability;
   const shopPreview = journey === "shop" && inspectedAbility === rewardAbility && shopStock().includes(rewardAbility);
   confirm.hidden = !shopPreview;
@@ -1064,7 +1068,7 @@ function renderAbilityInspector() {
   confirm.disabled = atCap || boughtItems.has(rewardAbility) || gold < shop.copy;
   if (!ability) return;
   get("inspected-name").textContent = ability.name;
-  get("inspected-detail").textContent = ability.detail;
+  get("inspected-detail").textContent = Rules.actionDetail(ability);
   const tiers = get("inspected-tiers");
   tiers.replaceChildren();
   Rules.impact(ability, stats).forEach((amount, index) => {
@@ -1077,7 +1081,7 @@ function renderAbilityInspector() {
     tiers.append(row);
   });
   if (!confirm.hidden) {
-    const name = Rules.abilities[rewardAbility].name;
+    const name = Rules.actions[rewardAbility].name;
     confirm.textContent = atCap ? "Bereits sechs Kopien gesammelt"
       : boughtItems.has(rewardAbility) ? "Verkauft" : `${name} kaufen · ${shop.copy} Gold`;
   }
@@ -1158,13 +1162,16 @@ function render() {
   battleEffects.textContent = inCombat ? `Veto: ${fight.veto}/1` : "";
   const armor = get("armor-status");
   armor.hidden = !(inCombat && displayed.armor);
-  armor.textContent = armor.hidden ? "" : `${displayed.armor} Rüstung · ${displayed.armorTurns} ${displayed.armorTurns === 1 ? "Gegneraktion" : "Gegneraktionen"}`;
+  armor.textContent = armor.hidden ? "" : armorStatus(displayed.armor, displayed.armorTurns, "Gegneraktion");
   const charge = get("charge-status");
   charge.hidden = !(inCombat && displayed.charged);
-  charge.textContent = charge.hidden ? "" : displayed.charged === "breaker" ? "Brechhieb vorbereitet" : "Schwerer Schlag vorbereitet";
+  charge.textContent = charge.hidden ? "" : `${Rules.actions[displayed.charged].name} vorbereitet`;
+  const heroCharge = get("hero-charge-status");
+  heroCharge.hidden = !(inCombat && displayed.heroCharged);
+  heroCharge.textContent = heroCharge.hidden ? "" : `${Rules.actions[displayed.heroCharged].name} vorbereitet`;
   const enemyArmor = get("enemy-armor");
   enemyArmor.hidden = !(inCombat && displayed.enemyArmor);
-  enemyArmor.textContent = enemyArmor.hidden ? "" : `${displayed.enemyArmor} Panzer`;
+  enemyArmor.textContent = enemyArmor.hidden ? "" : armorStatus(displayed.enemyArmor, displayed.enemyArmorTurns, "Spieleraktion");
   get("burn-status").hidden = !(inCombat && displayed.enemyBurning);
   get("hero-burn-status").hidden = !(inCombat && displayed.heroBurning);
   battleEffects.hidden = !inCombat;
@@ -1289,6 +1296,17 @@ function render() {
       break;
     }
     case "ability":
+      if (fight.heroFrozen) {
+        showStep("Eingefroren", "Du setzt diese Aktion aus.");
+        actions.append(button("Zug aussetzen", () => resolve(), true));
+        break;
+      }
+      if (fight.heroCharged) {
+        showStep(`${Rules.actions[fight.heroCharged].name} vorbereitet`, "Der W20 bestimmt die Wirkung.");
+        rollControl("w20", "W20 würfeln", commitRound, roundRoll);
+        renderItemActions();
+        break;
+      }
       showStep("W6 und W20", diceMode.value === "physical" ? "Wirf beide Würfel und trage beide Zahlen ein."
         : diceMode.value === "mixed" ? "Trage deinen W20 ein. Der virtuelle W6 fällt beim Übernehmen."
         : "Der W6 wählt die Fähigkeit. Der W20 bestimmt ihre Wirkung.");
@@ -1300,7 +1318,8 @@ function render() {
       const { amount, extra } = Rules.preview(fight);
       const tip = tutorial && fight.turn === 2 && !rerollTarget
         ? "Der schwere Schlag ist angekündigt. Wähle Ausspielen für die volle Wirkung oder Abfangen für Schutz ohne Zusatzeffekt." : "";
-      showStep(`${ability.name}: ${amount} ${ability.effect}`, [rollText(fight.roll), extra, tip].filter(Boolean).join(" · "));
+      const title = ability.prepares ? ability.name : `${ability.name}: ${amount} ${ability.effect}`;
+      showStep(title, [rollText(fight.roll), extra, tip].filter(Boolean).join(" · "));
       if (rerollTarget) {
         const target = rerollTarget;
         rollControl(target, "Neu würfeln", values => commitVeto(target, values));
@@ -1314,7 +1333,8 @@ function render() {
         const guarded = Rules.preview(fight, true);
         const choices = document.createElement("div");
         choices.className = "combat-choices";
-        const guardLabel = `Abfangen · ${guarded.amount} ${ability.effect} · bis zu ${Rules.guard.block} blocken`;
+        const guardEffect = ability.prepares ? "" : `${guarded.amount} ${ability.effect} · `;
+        const guardLabel = `Abfangen · ${guardEffect}bis zu ${Rules.guard.block} blocken`;
         const guardAction = button(guardLabel, () => resolve(null, true));
         guardAction.title = "Abfangen verwendet die Grundwirkung ohne Zusatzeffekte.";
         choices.append(button("Ausspielen", () => resolve(), true), guardAction);
@@ -1325,7 +1345,8 @@ function render() {
           options.className = "veto-options";
           options.setAttribute("role", "group");
           options.setAttribute("aria-label", "Veto: Würfel neu werfen");
-          for (const [target, label] of [["w6", "W6 neu"], ["w20", "W20 neu"], ["both", "Beide neu"]]) {
+          const targets = fight.heroCharged ? [["w20", "W20 neu"]] : [["w6", "W6 neu"], ["w20", "W20 neu"], ["both", "Beide neu"]];
+          for (const [target, label] of targets) {
             options.append(button(label, () => {
               if (!realDice(target).length) {
                 commitVeto(target, Object.fromEntries(rollTargets[target].map(key => [key, virtualRoll(key)])));
@@ -1346,11 +1367,11 @@ function render() {
       showStep(`${fight.opponent.name} besiegt · +${fight.opponent.gold} Gold`, battleLoot ||
         (choices.length ? "Wähle deine Belohnung." : fight.opponent.boss ? "Das letzte Siegel ist gebrochen." : "Der Weg liegt vor dir."));
       for (const id of choices) {
-        const ability = Rules.abilities[id];
+        const ability = Rules.actions[id];
         const choice = button(`${ability.name} aufnehmen`, () => {
           if (collectAbility(id)) leaveBattle(`${ability.name} zur Sammlung hinzugefügt.`);
         });
-        choice.title = ability.detail;
+          choice.title = Rules.actionDetail(ability);
         actions.append(choice);
       }
       if (!choices.length) actions.append(button(queuedEnemies.length ? `Nächster Kampf · ${queuedEnemies[0].name}` : "Weiter erkunden", () => leaveBattle(), true));
@@ -1366,9 +1387,9 @@ function render() {
         buyItem.disabled = boughtItems.has(id) || gold < item.price;
         actions.append(buyItem);
       }
-      for (const id of stock.filter(id => Rules.abilities[id])) {
+      for (const id of stock.filter(id => Rules.actions[id])) {
         const count = collection[id] ?? 0;
-        const offer = button(`${Rules.abilities[id].name} ansehen · ${shop.copy} Gold · ${count}/${abilityCap}`, () => {
+        const offer = button(`${Rules.actions[id].name} ansehen · ${shop.copy} Gold · ${count}/${abilityCap}`, () => {
           shopMessage = "";
           rewardAbility = id;
           inspectedAbility = id;
@@ -1379,7 +1400,7 @@ function render() {
         });
         offer.id = `shop-${id}`;
         if (boughtItems.has(id)) {
-          offer.textContent = `${Rules.abilities[id].name} verkauft`;
+          offer.textContent = `${Rules.actions[id].name} verkauft`;
           offer.disabled = true;
         }
         actions.append(offer);
@@ -1400,7 +1421,7 @@ function render() {
         : `Seite ${selectedSlot + 1} · Wähle eine andere Seite zum Tauschen oder eine Fähigkeit aus der Sammlung.`);
       for (const [id, count] of Object.entries(collection)) {
         const inUse = equipped(id);
-        const equipButton = button(`${Rules.abilities[id].name} · ${inUse}/${count} belegt`, () => equip(id));
+        const equipButton = button(`${Rules.actions[id].name} · ${inUse}/${count} belegt`, () => equip(id));
         equipButton.disabled = selectedSlot === null || deckDraft[selectedSlot] === id || inUse >= count;
         actions.append(equipButton);
       }

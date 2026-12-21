@@ -9,14 +9,15 @@ const RoomFiles = (() => {
   function readLoot(loot) {
     if (loot?.mode === "random" && Object.hasOwn(lootPools, loot.pool)) return { mode: "random", pool: loot.pool };
     if (loot?.mode === "fixed") {
-      const catalog = loot.kind === "item" ? Rules.items : loot.kind === "ability" ? Rules.abilities : {};
-      if (Object.hasOwn(catalog, loot.id)) return { mode: "fixed", kind: loot.kind, id: loot.id };
+      const catalog = loot.kind === "item" ? Rules.items : loot.kind === "ability" ? Rules.actions : {};
+      const id = loot.kind === "ability" ? Rules.playerActionId(loot.id) : loot.id;
+      if (Object.hasOwn(catalog, id)) return { mode: "fixed", kind: loot.kind, id };
     }
     throw new Error("Die Truhe enthält eine unbekannte Beute oder einen unbekannten Beutepool.");
   }
 
   function lootName({ kind, id }) {
-    return (kind === "item" ? Rules.items : Rules.abilities)[id].name;
+    return (kind === "item" ? Rules.items : Rules.actions)[id].name;
   }
 
   function chestLabel(chest) {
@@ -27,7 +28,7 @@ const RoomFiles = (() => {
   const lootTiers = [
     { name: "Gewöhnlich", items: ["potion"], abilities: ["blade", "fire", "shield", "heal"] },
     { name: "Ungewöhnlich", items: ["salt"], abilities: ["feint", "cool", "frost"] },
-    { name: "Selten", items: ["bomb"], abilities: ["iron", "ember", "renew"] },
+    { name: "Selten", items: ["bomb"], abilities: ["iron", "emberLance", "renew"] },
   ];
 
   function lootQuality(w20) {
@@ -70,12 +71,18 @@ const RoomFiles = (() => {
     return Object.hasOwn(renamedEnemies, kind) ? renamedEnemies[kind] : kind;
   }
 
-  function migrateEnemyIds(data) {
+  function migrateIds(data) {
     for (const { room } of data.rooms) {
       for (const object of room.objects) {
+        if (object.type === "chest" && object.loot?.kind === "ability") object.loot.id = Rules.playerActionId(object.loot.id);
         if (object.type !== "enemy") continue;
         for (const choice of object.options ?? [object]) {
-          if (!choice.profile) choice.kind = currentEnemyKind(choice.kind);
+          if (choice.profile) {
+            choice.profile.attacks = choice.profile.attacks.map(Rules.enemyActionId);
+            if (choice.profile.rewards) choice.profile.rewards = choice.profile.rewards.map(Rules.playerActionId);
+          } else {
+            choice.kind = currentEnemyKind(choice.kind);
+          }
         }
       }
     }
@@ -94,6 +101,13 @@ const RoomFiles = (() => {
         }
       }
       delete records[oldId];
+    }
+    for (const { profile, seen } of Object.values(records ?? {})) {
+      if (profile.attacks) profile.attacks = profile.attacks.map(Rules.enemyActionId);
+      if (Object.hasOwn(seen, "ember")) {
+        seen.emberStrike = [...new Set([...(seen.emberStrike ?? []), ...seen.ember])];
+        delete seen.ember;
+      }
     }
     return data;
   }
@@ -131,7 +145,7 @@ const RoomFiles = (() => {
       const read = store.get("library");
       let result;
       read.onsuccess = () => {
-        const data = migrateEnemyIds(read.result ?? legacyData());
+        const data = migrateIds(read.result ?? legacyData());
         result = change(data);
         store.put(data, "library");
       };
@@ -141,7 +155,7 @@ const RoomFiles = (() => {
   }
 
   function load() {
-    return transaction(data => data).catch(() => migrateEnemyIds(legacyData()));
+    return transaction(data => data).catch(() => migrateIds(legacyData()));
   }
 
   function updateBestiary(records, opponent, seen, won) {
@@ -221,17 +235,19 @@ const RoomFiles = (() => {
 
   function readEnemyProfile(value) {
     const name = typeof value?.name === "string" ? value.name.trim() : "";
-    const { id, rank, hue, health, initiative, power, gold, attacks, milestones, rewards } = value ?? {};
+    const { id, rank, hue, health, initiative, power, gold, milestones } = value ?? {};
+    const attacks = Array.isArray(value?.attacks) ? value.attacks.map(Rules.enemyActionId) : null;
+    const rewards = Array.isArray(value?.rewards) ? value.rewards.map(Rules.playerActionId) : value?.rewards;
     const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
     if (!name || name.length > 60 || typeof id !== "string" ||
       !/^custom-[a-f0-9-]{36}$/.test(id) || !Object.hasOwn(Ruin.ranks, rank) || !Object.hasOwn(Ruin.hues, hue) ||
       !within(health, 1, 200) || !within(initiative, 0, 20) || !within(power, -3, 10) || !within(gold, 0, 50) ||
       !Array.isArray(attacks) || attacks.length > 40 || new Set(attacks).size < 3 ||
-      !attacks.every(move => Object.hasOwn(Rules.enemyMoves, move)) ||
+      !attacks.every(move => Object.hasOwn(Rules.actions, move)) ||
       !Array.isArray(milestones) || milestones.length !== 3 ||
       !milestones.every((count, i) => within(count, i ? milestones[i - 1] + 1 : 1, 200)) ||
       (rewards !== undefined && (!Array.isArray(rewards) || rewards.length > 3 ||
-        !rewards.every(ability => Object.hasOwn(Rules.abilities, ability))))) {
+        !rewards.every(ability => Object.hasOwn(Rules.actions, ability))))) {
       throw new Error("Gib dem Profil einen Namen, mindestens drei Aktionen und drei ansteigende Kompendiumsschwellen.");
     }
     return { id, name, rank, hue, health, initiative, power, gold, attacks: [...attacks],
