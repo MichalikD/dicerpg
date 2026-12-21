@@ -62,7 +62,10 @@
         <button id="test-room" class="primary" type="button">Raum testen</button>
       </section>
       <section class="maker-map" aria-label="Raumraster">
-        <div id="grid" class="maker-grid" aria-label="Kacheln des Raums"></div>
+        <div class="maker-board">
+          <canvas id="room-art" aria-hidden="true"></canvas>
+          <div id="grid" class="maker-grid" aria-label="Kacheln des Raums"></div>
+        </div>
         <ul id="issues" aria-live="polite"></ul>
         <section id="enemy-profile" aria-labelledby="profile-name" hidden>
           <h2 id="profile-name"></h2>

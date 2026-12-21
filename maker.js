@@ -8,6 +8,7 @@ const statusLine = byId("maker-status");
 const roomSelect = byId("room-select");
 const roomName = byId("room-name");
 const grid = byId("grid");
+const roomArt = byId("room-art");
 
 const requestedRoom = new URLSearchParams(location.search).get("room");
 let active;
@@ -176,22 +177,33 @@ function paint(x, y, index) {
   else validate();
 }
 
+function renderRoomArt() {
+  const room = active.room;
+  roomArt.width = room.tiles[0].length * Ruin.size;
+  roomArt.height = room.tiles.length * Ruin.size;
+  const objects = RoomFiles.placeObjects(room.objects);
+  const unlocked = objects.every(object => !object.guardian);
+  Ruin.paint(roomArt, { ...room, objects }, room.start, null, null, new Set(), unlocked, { x: 0, y: 0 }, 0);
+}
+
 function renderGrid() {
   const room = active.room;
   const width = room.tiles[0].length;
   grid.style.setProperty("--columns", width);
+  const placements = new Map(room.objects.map(object => [object.y * width + object.x, object]));
   const cells = room.tiles.flatMap((row, y) => [...row].map((tile, x) => {
-    const placed = room.objects.find(object => object.x === x && object.y === y);
-    const start = room.start?.x === x && room.start?.y === y;
-    const mark = start ? ["●", "Start"] : placed?.type === "enemy" ? [placed.required ? "⚑" : "⚔", enemyLabel(placed) + (placed.required ? " · Pflichtgegner" : "")]
-      : placed?.type === "chest" ? ["▣", `Truhe · ${RoomFiles.chestLabel(placed)}`]
-        : placed?.type === "exit" ? ["⇥", "Ausgang"] : ["", ""];
     const index = y * width + x;
-    const cell = control(mark[0], () => paint(x, y, index));
-    cell.dataset.tile = tile;
+    const placed = placements.get(index);
+    const start = room.start?.x === x && room.start?.y === y;
+    const label = start ? "Start" : placed?.type === "enemy" ? enemyLabel(placed) + (placed.required ? " · Pflichtgegner" : "")
+      : placed?.type === "chest" ? `Truhe · ${RoomFiles.chestLabel(placed)}`
+        : placed?.type === "exit" ? "Ausgang" : "";
+    const cell = control("", () => paint(x, y, index));
+    const marker = `${placed?.options ? "?" : ""}${placed?.required ? "⚑" : ""}`;
+    if (marker) cell.dataset.marker = marker;
     cell.tabIndex = index === activeCell ? 0 : -1;
-    cell.setAttribute("aria-label", `Feld ${x + 1}, ${y + 1} · ${RoomFiles.tiles[tile]}${mark[1] ? ` · ${mark[1]}` : ""}`);
-    cell.title = mark[1] || RoomFiles.tiles[tile];
+    cell.setAttribute("aria-label", `Feld ${x + 1}, ${y + 1} · ${RoomFiles.tiles[tile]}${label ? ` · ${label}` : ""}`);
+    cell.title = label || RoomFiles.tiles[tile];
     cell.addEventListener("focus", () => {
       if (grid.children[activeCell]) grid.children[activeCell].tabIndex = -1;
       activeCell = index;
@@ -200,6 +212,7 @@ function renderGrid() {
     return cell;
   }));
   grid.replaceChildren(...cells);
+  renderRoomArt();
 }
 
 grid.addEventListener("keydown", event => {
@@ -645,6 +658,7 @@ byId("room-stage").addEventListener("change", event => {
 byId("room-theme").addEventListener("change", event => {
   active.room.theme = event.target.value;
   persist([active]);
+  renderRoomArt();
 });
 byId("export-backup").addEventListener("click", async () => {
   const stored = await saves ? await RoomFiles.load() : data;
@@ -765,7 +779,7 @@ byId("resize-room").addEventListener("click", () => {
   render();
 });
 
-RoomFiles.load().then(saved => {
+Promise.all([RoomFiles.load(), Ruin.loadArt()]).then(([saved]) => {
   data = saved;
   active = data.rooms.find(room => room.id === (requestedRoom ?? data.activeId)) ?? data.rooms[0];
   const isNew = !active;

@@ -277,19 +277,20 @@ const RoomFiles = (() => {
     return issues;
   }
 
+  function placeObjects(objects) {
+    return objects.map(object => {
+      if (object.type !== "enemy") return object;
+      const { kind, profile } = object.options?.[0] ?? object;
+      return Ruin.enemy(kind, { x: object.x, y: object.y, guardian: object.required,
+        ...(profile ? { profile } : {}), ...(object.options ? { options: object.options } : {}) });
+    });
+  }
+
   function playable(value) {
     try {
       const room = readRoom(value);
       if (problems(room).length) return null;
-      return {
-        ...room,
-        objects: room.objects.map(object => {
-          if (object.type !== "enemy") return object;
-          const { kind, profile } = object.options?.[0] ?? object;
-          return Ruin.enemy(kind, { x: object.x, y: object.y, guardian: object.required,
-            ...(profile ? { profile } : {}), ...(object.options ? { options: object.options } : {}) });
-        }),
-      };
+      return { ...room, objects: placeObjects(room.objects) };
     } catch {
       return null;
     }
@@ -353,5 +354,5 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, lootPools, lootName, chestLabel, chestContents, lootQuality, widthLimit, heightLimit, load, save, recordEncounter, updateBestiary, deleteRoom, blank, readEnemyProfile, readRoom, problems, playable, campaignExit, campaignIssues, decode };
+  return { tiles, lootPools, lootName, chestLabel, chestContents, lootQuality, widthLimit, heightLimit, load, save, recordEncounter, updateBestiary, deleteRoom, blank, readEnemyProfile, readRoom, problems, placeObjects, playable, campaignExit, campaignIssues, decode };
 })();

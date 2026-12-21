@@ -445,7 +445,7 @@ const Ruin = (() => {
 
     for (const x of [3, 8, 14]) {
       const px = x * size + 8;
-      if (!lit.has(key(x, 1))) continue;
+      if (lit && !lit.has(key(x, 1))) continue;
       const radius = 37 + (x + time) % 4;
       const glow = ctx.createRadialGradient(px, 28, 1, px, 28, radius);
       glow.addColorStop(0, "#ffb8605e");
@@ -456,7 +456,7 @@ const Ruin = (() => {
     }
 
     for (const object of level.objects) {
-      if (cleared.has(object) || !lit.has(key(object.x, object.y))) continue;
+      if (cleared.has(object) || (lit && !lit.has(key(object.x, object.y)))) continue;
       const x = object.x * size;
       const y = object.y * size;
       if (object.type === "enemy") {
@@ -468,15 +468,19 @@ const Ruin = (() => {
       }
     }
 
-    const x = hero.x * size + 8;
-    const y = hero.y * size + 10;
-    box("#25322e", x - 6, y + 5, 12, 3);
-    sprite("hero", x - 5, y - 5);
+    if (hero) {
+      const x = hero.x * size + 8;
+      const y = hero.y * size + 10;
+      box("#25322e", x - 6, y + 5, 12, 3);
+      sprite("hero", x - 5, y - 5);
+    }
 
-    tiles.forEach((row, y) => [...row].forEach((_, x) => {
-      const tile = key(x, y);
-      if (!lit.has(tile)) box(known.has(tile) ? "#1019159e" : "#141918", x * size, y * size, size, size);
-    }));
+    if (lit) {
+      tiles.forEach((row, y) => [...row].forEach((_, x) => {
+        const tile = key(x, y);
+        if (!lit.has(tile)) box(known.has(tile) ? "#1019159e" : "#141918", x * size, y * size, size, size);
+      }));
+    }
     ctx.restore();
   }
 
