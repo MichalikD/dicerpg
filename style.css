@@ -59,7 +59,20 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .face.active, button.face[aria-pressed="true"] { border-color: var(--gold); background: #3a3225; color: #ffdb9c; }
 .face-top { display: flex; width: 100%; justify-content: space-between; align-items: center; color: var(--mint); font-variant-numeric: tabular-nums; }
 .face-symbol { line-height: 1; font-size: 1rem; }
-.mode { display: inline-flex; gap: 7px; align-items: center; font-size: .84rem; color: var(--muted); cursor: pointer; }
+.mode { display: flex; width: fit-content; gap: 7px; align-items: center; margin: 8px 0; font-size: .84rem; color: var(--muted); cursor: pointer; }
+.tutorial-bubble {
+  position: relative; width: fit-content; max-width: min(100%, 32rem);
+  margin: 4px 0 8px; padding: 8px 11px;
+  border: 1px solid #bc965e; border-radius: 7px;
+  background: #3a3023; color: #ffe8c9; font-size: .84rem; line-height: 1.4;
+}
+.tutorial-bubble::after {
+  content: ""; position: absolute; inset-inline-start: 17px; bottom: -6px;
+  width: 10px; height: 10px; transform: rotate(45deg);
+  background: #3a3023; border-right: 1px solid #bc965e; border-bottom: 1px solid #bc965e;
+}
+[data-tutorial-anchor] { outline: 1px solid #bc965e; outline-offset: 2px; }
+[data-tutorial-anchor]:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
 .mode input { accent-color: var(--mint); }
 .manual { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 7px; }
 .manual label { grid-column: 1 / -1; color: var(--muted); font-size: .81rem; }
@@ -151,6 +164,9 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 .battle-value[data-tone="damage"] { color: #ffad95; }
 .battle-value[data-tone="burn"] { color: #ffcd80; }
 .battle-value[data-tone="support"] { color: var(--mint); }
+.battle-value[data-tone="heal"] { color: #b6f49b; }
+.battle-value[data-tone="armor"] { color: #e2e8ef; }
+.battle-value[data-tone="block"] { color: #ffe294; }
 .inventory { margin: 0 0 14px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
 .inventory h2 { font-size: 1rem; margin-bottom: 5px; }
 #inventory-items { display: grid; gap: 5px; font-size: .82rem; }
@@ -277,6 +293,7 @@ button.quiet { color: var(--muted); background: transparent; font-size: .85rem; 
 #charge-status { color: var(--gold); }
 .combat-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); gap: 7px; }
 .combat-choices button { font-size: .88rem; }
+.combat-choices button:only-child { grid-column: 1 / -1; }
 .dice-speed {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 2.4em;

@@ -12,17 +12,17 @@ const Rules = (() => {
     bladeStrike: { name: "Klingenhieb", symbol: "⚔", impact: [4, 6, 8], effect: "Schaden",
       status: "break", threshold: 16 },
     fireBurst: { name: "Feuerstoß", symbol: "🔥", impact: [1, 3, 5], effect: "Schaden",
-      status: "burn", threshold: 7 },
+      projectile: "fire", status: "burn", threshold: 7 },
     coldCrystal: { name: "Kältekristall", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
-      status: "freeze", threshold: 16 },
+      projectile: "ice", status: "freeze", threshold: 16 },
     coolingBlast: { name: "Kühlstoß", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
-      status: "extinguish", threshold: 7 },
+      projectile: "ice", status: "extinguish", threshold: 7 },
     bladeFeint: { name: "Klingenfinte", symbol: "↗", impact: [1, 3, 5], effect: "Schaden",
       status: "strip", threshold: 7 },
     raiseShield: { name: "Schild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung" },
     ironShield: { name: "Eisenschild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3 },
     healing: { name: "Heilung", symbol: "✚", impact: [2, 4, 6], effect: "Heilung" },
-    emberLance: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden",
+    emberLance: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden", projectile: "fire",
       detail: "Verursacht sofort Schaden. Ein hoher W20-Wurf entfaltet die volle Wirkung." },
     lifeSpring: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung" },
     strike: { name: "Hieb", symbol: "⚔", impact: [3, 4, 5], effect: "Schaden" },
@@ -125,7 +125,7 @@ const Rules = (() => {
   };
   const items = {
     potion: { name: "Heiltrank", heal: 8, price: 4, get summary() { return `+${this.heal} LP`; } },
-    bomb: { name: "Glutbombe", damage: 4, price: 3, get summary() { return `${this.damage} Schaden und Brand`; } },
+    bomb: { name: "Glutbombe", damage: 4, price: 3, projectile: "bomb", get summary() { return `${this.damage} Schaden und Brand`; } },
     salt: { name: "Löschsalz", price: 3, summary: "Löscht deinen Brand sofort" },
   };
 
@@ -347,7 +347,7 @@ const Rules = (() => {
       armor ? `Panzer −${armor}` : "",
       effect !== "strip" ? statuses[effect]?.label : "",
     ].filter(Boolean).join(" · ");
-    return { amount, armor, effect, extra };
+    return { amount, armor, blockedDamage: blocked + (strip ? 0 : armor), effect, extra };
   }
 
   function applyAction(fight, actor, action, outcome) {
@@ -386,11 +386,24 @@ const Rules = (() => {
     }
   }
 
-  function frame(fight, text, actor, target, impactText, tone, roll = null, detail = "") {
-    const { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, heroBroken, enemyBroken,
+  function actionVisualEffect(action, outcome) {
+    if (outcome?.amount > 0) {
+      if (action.effect === "Heilung") return "heal";
+      if (action.effect === "Rüstung") return "armor";
+    }
+    return outcome?.effect;
+  }
+
+  function attackImpact(amount, blockedDamage) {
+    if (amount) return { text: `−${amount} LP`, tone: "damage" };
+    return blockedDamage ? { text: "Geblockt", tone: "block" } : { text: "Kein Schaden", tone: "support" };
+  }
+
+  function frame(fight, text, actor, target, impactText, tone, roll = null, detail = "", visualEffect = null, blockedDamage = 0, projectile = null) {
+    const { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, heroFrozen, enemyFrozen, heroBroken, enemyBroken,
       charged, heroCharged, enemyArmor, enemyArmorTurns } = fight;
-    return { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, heroBroken, enemyBroken,
-      charged, heroCharged, enemyArmor, enemyArmorTurns, text, actor, target, impactText, tone, roll, detail };
+    return { hero, enemy, armor, armorTurns, enemyBurning, heroBurning, heroFrozen, enemyFrozen, heroBroken, enemyBroken,
+      charged, heroCharged, enemyArmor, enemyArmorTurns, text, actor, target, impactText, tone, roll, detail, visualEffect, blockedDamage, projectile };
   }
 
   function lifeLossFrame(fight, text, actor, outcome, roll = null) {
@@ -404,12 +417,12 @@ const Rules = (() => {
     const burning = w20 < effects.extinguishAt;
     fight[`${target}Burning`] = burning;
     frames.push(frame(fight, animate ? "Löschwurf" : `Löschwurf · W20 ${w20}`, null, target, "", "burn",
-      animate ? { w20 } : null, burning ? "Brand bleibt" : "Brand erlischt"));
+      animate ? { w20 } : null, burning ? "Brand bleibt" : "Brand erlischt", burning ? null : "extinguish"));
     if (!burning) return;
     const damage = Math.min(fight[target], effects.burnDamage);
     fight[target] -= damage;
     const name = target === "hero" ? "Du brennst" : `${fight.opponent.name} brennt`;
-    frames.push(frame(fight, name, null, target, `−${damage} LP`, "burn"));
+    frames.push(frame(fight, name, null, target, `−${damage} LP`, "burn", null, "", "burn"));
   }
 
   function initiative(fight, heroRoll, enemyRoll) {
@@ -435,12 +448,14 @@ const Rules = (() => {
     applyAction(fight, "enemy", action, outcome);
     advanceArmor(fight, "hero");
     const text = action.prepares ? `${fight.opponent.name} holt aus` : `${fight.opponent.name} setzt ${action.name} ein`;
-    const { amount, effect, extra } = outcome;
-    const impactText = damage ? (amount ? `−${amount} LP` : "Geblockt") :
-      action.effect === "Heilung" ? `+${amount} LP` : action.effect === "Rüstung" ? `${amount} Rüstung` : "";
+    const { amount, effect, extra, blockedDamage } = outcome;
+    const hit = damage ? attackImpact(amount, blockedDamage) : null;
+    const visualEffect = actionVisualEffect(action, outcome);
+    const impactText = hit ? hit.text : action.effect === "Heilung" ? `+${amount} LP`
+      : action.effect === "Rüstung" ? `${amount} Rüstung` : "";
     const animation = action.lifeLoss ? lifeLossFrame(fight, text, "enemy", outcome, { w20 })
       : frame(fight, text, damage ? "enemy" : null, damage ? "hero" : "enemy", impactText,
-        damage && amount ? "damage" : "support", rolls ? { w20 } : null, extra);
+        hit?.tone ?? visualEffect ?? "support", rolls ? { w20 } : null, extra, visualEffect, blockedDamage, action.projectile);
     return { ...animation,
       observation: { move: observed, effects: effect ? [effect] : [] } };
   }
@@ -467,6 +482,7 @@ const Rules = (() => {
     const outcome = ability ? preview(fight, guarded) : null;
     let actionText;
     let abilityDetail;
+    let blockedDamage = outcome?.blockedDamage ?? 0;
     if (frozen) {
       fight.heroFrozen = false;
       actionText = "Eingefroren · Du setzt aus";
@@ -480,7 +496,11 @@ const Rules = (() => {
       abilityDetail = "Brand erlischt";
     } else if (itemId === "bomb") {
       const strength = Math.max(0, items.bomb.damage - (fight.heroBroken ? effects.stagger : 0));
-      if (fight.heroBroken) abilityDetail = "Gebrochen · weniger Schaden";
+      blockedDamage = Math.min(strength, fight.enemyArmor);
+      abilityDetail = [
+        fight.heroBroken ? "Gebrochen · weniger Schaden" : "",
+        blockedDamage ? `Panzer −${blockedDamage}` : "",
+      ].filter(Boolean).join(" · ");
       fight.heroBroken = false;
       const damage = Math.min(fight.enemy, Math.max(0, strength - fight.enemyArmor));
       fight.enemyArmor = Math.max(0, fight.enemyArmor - strength);
@@ -494,16 +514,19 @@ const Rules = (() => {
     }
     advanceArmor(fight, "enemy");
 
-    const attacked = before.enemy !== fight.enemy;
     const healed = fight.hero - before.hero;
     const shielded = ability?.effect === "Rüstung";
-    const impactText = attacked || itemId === "bomb" || ability?.effect === "Schaden" ? `−${before.enemy - fight.enemy} LP`
+    const damageAction = itemId === "bomb" || ability?.effect === "Schaden";
+    const hit = damageAction ? attackImpact(before.enemy - fight.enemy, blockedDamage) : null;
+    const impactText = hit ? hit.text
       : shielded ? `${fight.armor} Rüstung` : frozen ? "Frost"
         : itemId === "potion" || ability?.effect === "Heilung" ? `+${healed} LP` : "";
-    const damageAction = attacked || itemId === "bomb" || ability?.effect === "Schaden";
+    const visualEffect = frozen ? "thaw" : itemId === "salt" ? "extinguish" : itemId === "potion" ? "heal"
+      : itemId === "bomb" && fight.enemy ? "burn" : actionVisualEffect(ability, outcome);
     const frames = [ability?.lifeLoss ? lifeLossFrame(fight, actionText, "hero", outcome)
-      : frame(fight, guarded ? `Abfangen · ${actionText}` : actionText, attacked ? "hero" : null,
-      damageAction ? "enemy" : "hero", impactText, frozen ? "frost" : damageAction ? "damage" : "support", null, abilityDetail)];
+      : frame(fight, guarded ? `Abfangen · ${actionText}` : actionText, damageAction ? "hero" : null,
+        damageAction ? "enemy" : "hero", impactText, frozen ? "frost" : hit?.tone ?? visualEffect ?? "support",
+        null, abilityDetail, visualEffect, blockedDamage, ability?.projectile ?? items[itemId]?.projectile)];
 
     function enemyResponse() {
       const reactionIndex = fight.hero && fight.enemy ? frames.length : null;
@@ -511,7 +534,7 @@ const Rules = (() => {
         if (fight.enemyFrozen) {
           fight.enemyFrozen = false;
           advanceArmor(fight, "hero");
-          frames.push(frame(fight, "Eingefroren · Gegner setzt aus", null, "enemy", "Frost", "frost"));
+          frames.push(frame(fight, "Eingefroren · Gegner setzt aus", null, "enemy", "Frost", "frost", null, "", "thaw"));
         } else {
           frames.push(performEnemyAction(fight, random, guarded));
         }

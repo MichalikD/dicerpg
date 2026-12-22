@@ -33,17 +33,23 @@ function persist(entries = [], campaignChanged = false) {
       const campaign = campaignChanged ? {
         name: data.campaignName, order: [...data.order], links: structuredClone(data.links), revision: data.campaignRevision,
       } : null;
-      const result = await RoomFiles.save({ entries: structuredClone(entries), campaign, activeId: selected.id });
+      const submitted = structuredClone(entries);
+      const result = await RoomFiles.save({ entries: submitted, campaign, activeId: selected.id });
       let conflict = false;
       let removedConflict = false;
+      let renamed = false;
       result.changes.forEach((change, index) => {
         const entry = entries[index];
+        const previousName = submitted[index].room.name;
         entry.revision = change.saved.revision;
+        if (entry.room.name === previousName && entry.room.name !== change.saved.room.name) {
+          entry.room.name = change.saved.room.name;
+          if (active === entry && roomName.value === previousName) roomName.value = entry.room.name;
+          renamed = true;
+        }
         if (change.conflict) {
           entry.id = change.saved.id;
-          entry.room.name = change.saved.room.name;
           if (change.existing) data.rooms.push(change.existing);
-          if (active === entry) roomName.value = entry.room.name;
           conflict = true;
           removedConflict ||= change.removed;
         }
@@ -64,7 +70,7 @@ function persist(entries = [], campaignChanged = false) {
         active = data.rooms[0] ?? addRoom(RoomFiles.blank());
         history.replaceState(null, "", "maker.html");
         render();
-      } else if (conflict || merged.length || hasDeleted) {
+      } else if (conflict || merged.length || hasDeleted || renamed) {
         renderRoomList();
         renderOrder();
       }
@@ -76,7 +82,8 @@ function persist(entries = [], campaignChanged = false) {
       } else if (result.campaignConflict) {
         statusLine.textContent = "Die Kampagne wurde in einem anderen Tab geändert. Exportiere deine Fassung als JSON, bevor du neu lädst.";
       } else {
-        statusLine.textContent = conflictNotice || "Auf diesem Gerät gespeichert.";
+        statusLine.textContent = conflictNotice || (renamed ? "Der Raumname war bereits vergeben. Der Entwurf hat eine Nummer erhalten."
+          : "Auf diesem Gerät gespeichert.");
       }
       return !result.campaignConflict;
     } catch {
@@ -88,7 +95,7 @@ function persist(entries = [], campaignChanged = false) {
 }
 
 function addRoom(room) {
-  const entry = { id: crypto.randomUUID(), room };
+  const entry = { id: crypto.randomUUID(), room: { ...room, name: RoomFiles.uniqueRoomName(room.name, data.rooms) } };
   data.rooms.push(entry);
   return entry;
 }
@@ -545,7 +552,7 @@ function roomReferences(id) {
   if (!positions.length) return "";
   const rooms = campaignRooms();
   const incoming = rooms.flatMap((room, from) => (room?.objects ?? []).filter(exit => exit.type === "exit")
-    .filter(exit => positions.includes(RoomFiles.campaignExit(data.links, rooms.length, from, exit).destination))
+    .filter(exit => RoomFiles.campaignExits(data.links, rooms.length, from, exit).some(choice => positions.includes(choice.destination)))
     .map(exit => `${room.name} (${exit.x + 1}, ${exit.y + 1})`));
   return `Der Raum steht an Position ${positions.map(index => index + 1).join(", ")} der Kampagne.` +
     (incoming.length ? ` Ausgänge dorthin: ${incoming.join("; ")}.` : "") +
@@ -589,6 +596,73 @@ async function deleteActiveRoom() {
   }
 }
 
+function renderExitLinks(index, exit, rooms, exitIndex) {
+  const group = document.createElement("fieldset");
+  group.className = "exit-links";
+  const title = document.createElement("legend");
+  title.textContent = `Ausgang ${exit.x + 1}, ${exit.y + 1}`;
+  group.append(title);
+  const source = { from: index, x: exit.x, y: exit.y };
+  const stored = RoomFiles.exitLinks(data.links, index, exit);
+  const links = stored.length ? [...stored] : [{ ...source, to: "next", shop: true, upgrade: true }];
+  const standard = index + 1 < rooms.length ? index + 1 : null;
+  const targets = rooms.map((room, i) => [i, `${i + 1}. ${room?.name || "Unbenannter Raum"}`]);
+  targets.push([null, "Kampagne beenden"]);
+  const saveLinks = () => {
+    data.links = data.links.filter(link => !stored.includes(link));
+    data.links.push(...links.filter(link => link.to !== "next" || link.shop === false || link.upgrade === false));
+    persist([], true);
+    renderOrder();
+    return byId("campaign-order").children[index].querySelectorAll(".exit-links")[exitIndex];
+  };
+  links.forEach((link, i) => {
+    const line = document.createElement("div");
+    line.className = "exit-link";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", `Ziel ${i + 1} für Ausgang ${exit.x + 1}, ${exit.y + 1}`);
+    const available = targets.filter(([to]) => !links.some((other, j) => j !== i && other.to === to));
+    if (links.length === 1) available.unshift(["next", "Standardfolge"]);
+    for (const [to, name] of available) select.append(new Option(name, String(to)));
+    select.value = String(link.to);
+    select.addEventListener("change", () => {
+      links[i] = { ...link, to: available.find(([to]) => String(to) === select.value)[0] };
+      saveLinks().querySelectorAll("select")[i].focus();
+    });
+    line.append(select);
+    for (const [key, name] of [["shop", "Händler"], ["upgrade", "Aufstieg"]]) {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = link[key] ?? true;
+      input.disabled = link.to === null || (link.to === "next" && standard === null);
+      input.addEventListener("change", () => {
+        links[i] = { ...link, [key]: input.checked };
+        saveLinks().querySelectorAll(".exit-link")[i].querySelectorAll("input")[key === "shop" ? 0 : 1].focus();
+      });
+      const label = document.createElement("label");
+      label.append(input, name);
+      line.append(label);
+    }
+    if (links.length > 1) {
+      const remove = control("Ziel entfernen", () => {
+        links.splice(i, 1);
+        saveLinks().querySelectorAll("select")[Math.min(i, links.length - 1)].focus();
+      });
+      line.append(remove);
+    }
+    group.append(line);
+  });
+  const used = new Set(links.map(link => link.to === "next" ? standard : link.to));
+  const unused = targets.find(([to]) => to !== index && !used.has(to));
+  const add = control("Weiteres Ziel hinzufügen", () => {
+    if (links[0].to === "next") links[0] = { ...links[0], to: standard };
+    links.push({ ...source, to: unused[0], shop: false, upgrade: false });
+    saveLinks().querySelectorAll("select")[links.length - 1].focus();
+  });
+  add.disabled = !unused;
+  group.append(add);
+  return group;
+}
+
 function renderOrder() {
   const field = byId("campaign-order");
   const rooms = campaignRooms();
@@ -622,43 +696,8 @@ function renderOrder() {
     const remove = control("Entfernen", () => change(index, true));
     remove.setAttribute("aria-label", `Raum ${index + 1} aus Kampagne entfernen`);
     item.append(up, down, remove);
-    for (const exit of (room?.objects ?? []).filter(object => object.type === "exit")) {
-      const line = document.createElement("div");
-      line.className = "exit-link";
-      line.textContent = `Ausgang ${exit.x + 1}, ${exit.y + 1}`;
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", `Ziel für Ausgang ${exit.x + 1}, ${exit.y + 1}`);
-      select.append(new Option("Standardfolge", ""), new Option("Kampagne beenden", "end"));
-      rooms.forEach((target, i) => select.append(new Option(`${i + 1}. ${target?.name || "Unbenannter Raum"}`, String(i))));
-      const matches = link => link.from === index && link.x === exit.x && link.y === exit.y;
-      const link = data.links.find(matches);
-      select.value = !link || link.to === "next" ? "" : link.to === null ? "end" : String(link.to);
-      const shop = document.createElement("input");
-      const upgrade = document.createElement("input");
-      const options = [[shop, "Händler"], [upgrade, "Aufstieg"]];
-      const saveLink = () => {
-        data.links = data.links.filter(existing => !matches(existing));
-        const to = select.value === "" ? "next" : select.value === "end" ? null : Number(select.value);
-        if (to !== "next" || !shop.checked || !upgrade.checked) {
-          data.links.push({ from: index, x: exit.x, y: exit.y, to, shop: shop.checked, upgrade: upgrade.checked });
-        }
-        options.forEach(([input]) => { input.disabled = to === null || (to === "next" && index === rooms.length - 1); });
-        persist([], true);
-        validate();
-      };
-      select.addEventListener("change", saveLink);
-      line.append(select);
-      options.forEach(([input, name]) => {
-        input.type = "checkbox";
-        input.checked = (input === shop ? link?.shop : link?.upgrade) ?? true;
-        input.disabled = link?.to === null || (select.value === "" && index === rooms.length - 1);
-        input.addEventListener("change", saveLink);
-        const label = document.createElement("label");
-        label.append(input, name);
-        line.append(label);
-      });
-      item.append(line);
-    }
+    const exits = (room?.objects ?? []).filter(object => object.type === "exit");
+    exits.forEach((exit, exitIndex) => item.append(renderExitLinks(index, exit, rooms, exitIndex)));
     return item;
   }));
   validate();
@@ -695,8 +734,15 @@ roomSelect.addEventListener("change", () => {
   persist();
   render();
 });
-roomName.addEventListener("input", () => {
-  active.room.name = roomName.value;
+roomName.addEventListener("change", () => {
+  const name = roomName.value.trim();
+  roomName.value = active.room.name;
+  if (!name || RoomFiles.uniqueRoomName(name, data.rooms, active.id) !== name) {
+    statusLine.textContent = name ? "Dieser Raumname ist bereits vergeben." : "Gib dem Raum einen Namen.";
+    return;
+  }
+  if (name === active.room.name) return;
+  roomName.value = active.room.name = name;
   persist([active]);
   renderRoomList();
   renderOrder();

@@ -67,7 +67,21 @@ const RoomFiles = (() => {
 
   const widthLimit = 48;
   const heightLimit = 36;
+  const roomNameLimit = 60;
   let database;
+
+  const roomNameKey = name => name.trim().normalize("NFC").toLocaleLowerCase("de");
+
+  function uniqueRoomName(value, rooms, excludeId) {
+    const name = value.trim().slice(0, roomNameLimit).trimEnd() || "Neuer Raum";
+    const used = new Set(rooms.filter(entry => entry.id !== excludeId).map(entry => roomNameKey(entry.room.name)));
+    let candidate = name;
+    for (let number = 2; used.has(roomNameKey(candidate)); number++) {
+      const suffix = ` (${number})`;
+      candidate = name.slice(0, roomNameLimit - suffix.length).trimEnd() + suffix;
+    }
+    return candidate;
+  }
 
   function legacyData() {
     try {
@@ -111,8 +125,23 @@ const RoomFiles = (() => {
     });
   }
 
+  function repairRoomNames(data) {
+    const seen = new Set();
+    for (const entry of data.rooms) {
+      const name = entry.room.name.trim().slice(0, roomNameLimit).trimEnd();
+      const key = roomNameKey(name);
+      const unique = key && !seen.has(key) ? name : uniqueRoomName(name, data.rooms, entry.id);
+      if (unique !== entry.room.name) {
+        entry.room.name = unique;
+        entry.revision = (entry.revision ?? 0) + 1;
+      }
+      seen.add(roomNameKey(unique));
+    }
+    return data;
+  }
+
   function load() {
-    return transaction(data => data).catch(legacyData);
+    return transaction(repairRoomNames).catch(() => repairRoomNames(legacyData()));
   }
 
   function updateBestiary(records, id, seen, won) {
@@ -142,8 +171,9 @@ const RoomFiles = (() => {
         const removed = deleted.has(entry.id);
         const conflict = removed || (existing && (existing.revision ?? 0) !== (entry.revision ?? 0));
         const suffix = removed ? " (Kopie nach Löschen)" : " (Tab-Konflikt)";
+        const name = conflict ? entry.room.name.slice(0, roomNameLimit - suffix.length) + suffix : entry.room.name;
         const saved = { id: conflict ? crypto.randomUUID() : entry.id, revision: conflict ? 1 : (entry.revision ?? 0) + 1,
-          room: conflict ? { ...entry.room, name: entry.room.name.slice(0, 60 - suffix.length) + suffix } : entry.room };
+          room: { ...entry.room, name: uniqueRoomName(name, data.rooms, conflict ? undefined : entry.id) } };
         if (conflict || !existing) data.rooms.push(saved);
         else data.rooms[index] = saved;
         changes.push({ original: entry.id, saved, conflict: Boolean(conflict), existing: conflict ? existing : null, removed });
@@ -257,7 +287,7 @@ const RoomFiles = (() => {
     if (new Set(cells).size !== cells.length) throw new Error("Start und Objekte dürfen sich kein Feld teilen.");
     const stage = [1, 2].includes(value.stage) ? value.stage : 0;
     const theme = Object.hasOwn(Ruin.themes, value.theme) ? value.theme : null;
-    return { name: typeof value.name === "string" ? value.name.trim().slice(0, 60) : "", tiles: [...grid], start, objects,
+    return { name: typeof value.name === "string" ? value.name.trim().slice(0, roomNameLimit).trimEnd() : "", tiles: [...grid], start, objects,
       ...(stage ? { stage } : {}), ...(theme ? { theme } : {}) };
   }
 
@@ -315,17 +345,23 @@ const RoomFiles = (() => {
     }
   }
 
-  function campaignExit(links, count, from, exit) {
-    const link = links.find(link => link.from === from && link.x === exit.x && link.y === exit.y);
+  function exitLinks(links, from, exit) {
+    return links.filter(link => link.from === from && link.x === exit.x && link.y === exit.y);
+  }
+
+  function campaignExits(links, count, from, exit) {
+    const matches = exitLinks(links, from, exit);
     const standard = from + 1 < count ? from + 1 : null;
-    const destination = link && link.to !== "next" ? link.to : standard;
-    return { destination, shop: link?.shop ?? true, upgrade: link?.upgrade ?? true, custom: Boolean(link) };
+    if (!matches.length) return [{ destination: standard, shop: true, upgrade: true, custom: false }];
+    return matches.map(({ to, shop = true, upgrade = true }) => ({
+      destination: to === "next" ? standard : to, shop, upgrade, custom: true,
+    }));
   }
 
   function campaignIssues(rooms, links) {
     if (!rooms.length || rooms.some(room => !room)) return ["Jeder Kampagnenraum braucht einen spielbaren Entwurf."];
     const targets = rooms.map((room, from) => room.objects.filter(object => object.type === "exit")
-      .map(exit => campaignExit(links, rooms.length, from, exit).destination));
+      .flatMap(exit => campaignExits(links, rooms.length, from, exit).map(choice => choice.destination)));
     const reachable = new Set([0]);
     for (const from of reachable) {
       for (const to of targets[from]) if (to !== null) reachable.add(to);
@@ -357,16 +393,20 @@ const RoomFiles = (() => {
       const links = value.version >= 2 ? value.links : [];
       if (!Array.isArray(links) || links.length > 5000) throw new Error("Die Ausgangsverbindungen sind ungültig.");
       const roomIndex = i => Number.isInteger(i) && i >= 0 && i < rooms.length;
-      const seen = new Set();
+      const targets = new Map();
       for (const link of links) {
         if (!link || !roomIndex(link.from) || (link.to !== null && link.to !== "next" && !roomIndex(link.to)) ||
           ["shop", "upgrade"].some(key => link[key] !== undefined && typeof link[key] !== "boolean") ||
           !rooms[link.from].objects.some(exit => exit.type === "exit" && exit.x === link.x && exit.y === link.y)) {
           throw new Error("Eine Verbindung verweist auf einen fehlenden Ausgang oder Raum.");
         }
-        const key = `${link.from}:${link.x},${link.y}`;
-        if (seen.has(key)) throw new Error("Ein Ausgang hat mehrere Ziele.");
-        seen.add(key);
+        const key = `${link.from}:${cellKey(link)}`;
+        if (!targets.has(key)) targets.set(key, new Set());
+        const choices = targets.get(key);
+        if (choices.has(link.to) || (choices.size && (link.to === "next" || choices.has("next")))) {
+          throw new Error("Wähle für eine Weggabelung unterschiedliche, feste Ziele.");
+        }
+        choices.add(link.to);
       }
       return { rooms, name: String(value.name ?? "").trim().slice(0, 60) || "Eigene Kampagne", links };
     }
@@ -374,5 +414,6 @@ const RoomFiles = (() => {
   }
 
   return { lootPools, lootTypes, lootName, lootDetail, chestLabel, chestContents, lootQuality, widthLimit, heightLimit,
-    load, save, recordEncounter, updateBestiary, deleteRoom, blank, readEnemyChoice, readRoom, problems, placeObjects, playable, campaignExit, campaignIssues, decode };
+    load, save, recordEncounter, updateBestiary, deleteRoom, blank, uniqueRoomName, readEnemyChoice, readRoom, problems,
+    placeObjects, playable, exitLinks, campaignExits, campaignIssues, decode };
 })();

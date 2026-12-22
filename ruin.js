@@ -339,12 +339,19 @@ const Ruin = (() => {
   };
   const heroWalk = ["hero", "hero-walk-1", "hero-walk-2"];
   const heroSlide = "hero-slide";
+  const heroStrike = "hero-strike";
+  const heroThrow = "hero-throw";
+  const projectiles = {
+    fire: { glow: "#ff883866", edge: "#f66a32", core: "#fff5c2", spark: "#ffb953" },
+    ice: { glow: "#70ccff66", edge: "#62bceb", core: "#eafcff", spark: "#a7eaff" },
+    bomb: { glow: "#f8733266", edge: "#e96437", core: "#fff0ad", spark: "#ffa747" },
+  };
   const sprites = new Map();
   let artLoad;
 
   function loadArt() {
     const files = {
-      sprites: [...heroWalk, heroSlide, ...new Set(Object.values(Rules.enemies).map(monsterSprite))],
+      sprites: [...heroWalk, heroSlide, heroStrike, heroThrow, ...new Set(Object.values(Rules.enemies).map(monsterSprite))],
       tiles: ["floor-moss-detail", ...Object.values(tiles).flatMap(tile => tile.art ? [tile.art] : []),
         ...Object.entries(themes).flatMap(([theme, { wall, floorDetail }]) => [
           ...Array.from({ length: floorVariants }, (_, i) => `floor-${theme}-${i + 1}`), ...[wall, floorDetail].filter(Boolean),
@@ -445,7 +452,15 @@ const Ruin = (() => {
       ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    return { ctx, box, sprite, ellipse };
+    function polygon(color, points) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(...points[0]);
+      for (const point of points.slice(1)) ctx.lineTo(...point);
+      ctx.closePath();
+      ctx.fill();
+    }
+    return { ctx, box, sprite, ellipse, polygon };
   }
 
   function paint(canvas, level, hero, known, lit, cleared, unlocked, view, time) {
@@ -521,8 +536,270 @@ const Ruin = (() => {
     ctx.restore();
   }
 
-  function paintBattle(canvas, opponent, defeated, theme, pose = {}) {
-    const { ctx, box, sprite, ellipse } = drawTools(canvas);
+  function fighterPose(side, center, feet, scale, state, motion) {
+    const direction = side === "hero" ? 1 : -1;
+    const hit = motion?.hits.includes(side);
+    const attacking = motion?.actor === side && !motion.projectile;
+    const progress = motion?.progress ?? 0;
+    const impactAt = motion?.impactAt ?? 0;
+    const after = progress < impactAt ? 0 : (progress - impactAt) / (1 - impactAt);
+    let advance = 0;
+    if (attacking) {
+      const windup = .16;
+      const reach = 118;
+      if (progress < windup) {
+        advance = -11 * (progress / windup);
+      } else if (progress < impactAt) {
+        const swing = (progress - windup) / (impactAt - windup);
+        advance = -11 + (reach + 11) * swing ** 2;
+      } else {
+        advance = reach * (1 - after) ** 2;
+        if (motion.blocked && !motion.hits.includes(motion.target)) {
+          advance -= 20 * Math.sin(Math.PI * Math.min(1, after * 2.8));
+        }
+      }
+    }
+    const recoil = hit ? 16 * Math.sin(Math.PI * Math.min(1, after * 3)) : 0;
+    const lift = attacking ? Math.max(0, advance) / 8 : recoil / 3;
+    const alpha = state[side] > 0 ? 1 : hit ? Math.max(0, 1 - after * 1.55) : 0;
+    return {
+      x: Math.round(center + direction * (advance - recoil)),
+      feet: Math.round(feet - lift + (alpha < 1 ? after * 18 : 0)),
+      scale, alpha, attacking: attacking && progress >= .16 && after < .32,
+    };
+  }
+
+  function flames({ box, ellipse }, x, feet, flare, tick) {
+    ellipse("#f7672c50", x, feet - 7, 22 + 15 * flare, 10 + 7 * flare);
+    for (let i = 0; i < 5; i++) {
+      const offset = (i - 2) * 7;
+      const height = 8 + (i * 3 + tick) % 8 + Math.round(flare * 21);
+      box("#ad3e33", x + offset - 2, feet - height + 3, 5, height - 2);
+      box("#f67936", x + offset - 1, feet - height, 3, height - 1);
+      box("#ffce78", x + offset, feet - height + 4, 2, Math.max(2, height - 8));
+    }
+  }
+
+  function iceShell({ box, polygon }, x, feet, height) {
+    polygon("#75d2e150", [[x - 26, feet], [x - 29, feet - height * .63],
+      [x - 11, feet - height * .88], [x + 24, feet - height * .73], [x + 28, feet - 10], [x + 17, feet + 3]]);
+    polygon("#87cfe3", [[x - 27, feet], [x - 30, feet - 26], [x - 19, feet - 11], [x - 11, feet + 3]]);
+    polygon("#b9ecf6", [[x + 5, feet + 3], [x + 20, feet - 28], [x + 25, feet - 16], [x + 23, feet + 1]]);
+    box("#e3fbff", x + 17, feet - 19, 3, 9);
+  }
+
+  function healingPulse({ box, ellipse }, { x, feet }, progress) {
+    const radius = 16 + progress * 35;
+    ellipse("#65d99555", x, feet - 3, radius, 6 + progress * 5);
+    ellipse("#a6f07b4d", x, feet - 4, radius * .62, 4 + progress * 3);
+    for (let i = 0; i < 5; i++) {
+      const px = Math.round(x + (i - 2) * (8 + 5 * progress));
+      const py = Math.round(feet - 11 - (i % 3) * 9 - progress * (41 + i * 4));
+      const color = i % 2 ? "#9de876" : "#dcffaa";
+      box(color, px - 4, py - 1, 9, 3);
+      box(color, px - 1, py - 4, 3, 9);
+    }
+  }
+
+  function armorPulse({ box, polygon }, { x, feet }, progress) {
+    const spread = 12 * (1 - Math.min(1, progress * 4));
+    const top = Math.round(feet - 60 - 9 * progress);
+    polygon("#515b6d", [[x - 24, top + 8], [x, top], [x + 24, top + 8],
+      [x + 21, top + 29], [x, top + 45], [x - 21, top + 29]]);
+    for (const direction of [-1, 1]) {
+      const edge = x + direction * spread;
+      polygon(direction < 0 ? "#a3b3c9" : "#73849d", [[edge, top + 4], [edge + direction * 19, top + 10],
+        [edge + direction * 16, top + 26], [edge, top + 39]]);
+    }
+    box("#e7e9ef", x - 1, top + 9, 3, 23);
+    box("#f2cc87", x - 6, top + 17, 12, 3);
+    box("#f5e4bd", x - 2, top + 14, 4, 9);
+  }
+
+  function blockImpact({ ctx, box, polygon }, { x, feet }, facing, progress) {
+    if (progress >= .52) return;
+    ctx.save();
+    ctx.globalAlpha = 1 - progress / .52;
+    const rim = x + facing * 27;
+    const y = feet - 39;
+    polygon("#d18a4d", [[rim, y - 25], [rim + facing * 9, y - 12],
+      [rim + facing * 12, y + 6], [rim + facing * 2, y + 23],
+      [rim - facing * 3, y + 12], [rim + facing * 3, y - 1]]);
+    polygon("#ffe294", [[rim, y - 24], [rim + facing * 5, y - 11],
+      [rim + facing * 8, y + 6], [rim + facing * 2, y + 17], [rim + facing * 2, y + 3]]);
+    for (let i = 0; i < 5; i++) {
+      const px = Math.round(rim + facing * (9 + progress * (42 + (i % 2) * 25)));
+      const py = Math.round(y + (i - 2) * (4 + progress * 15));
+      box(i % 2 ? "#f5ab5b" : "#fff3c1", px, py, 5, 2);
+    }
+    ctx.restore();
+  }
+
+  function projectileFlight({ box, ellipse, polygon }, motion, fighters) {
+    if (!motion?.projectile || motion.progress >= motion.impactAt) return;
+    const colors = projectiles[motion.projectile];
+    const actor = fighters[motion.actor];
+    const target = fighters[motion.target];
+    const direction = motion.actor === "hero" ? 1 : -1;
+    const launchAt = .17;
+    const travel = Math.max(0, (motion.progress - launchAt) / (motion.impactAt - launchAt));
+    const startX = actor.x + direction * 34;
+    const startY = actor.feet - 43;
+    const endX = target.x - direction * 22;
+    const endY = target.feet - 39;
+    const x = Math.round(startX + (endX - startX) * travel);
+    const bomb = motion.projectile === "bomb";
+    const y = Math.round(startY + (endY - startY) * travel - Math.sin(Math.PI * travel) * (bomb ? 43 : 11));
+    if (bomb) {
+      ellipse(colors.glow, x, y - 6, 12, 12);
+      ellipse("#301f26", x, y, 9, 8);
+      ellipse("#723c3c", x - direction * 2, y - 2, 5, 4);
+      box("#a47c51", x + direction * 2, y - 10, 4, 5);
+      box(colors.spark, x + direction * 5, y - 13, 4, 4);
+      box(colors.core, x + direction * 6, y - 14, 2, 2);
+      return;
+    }
+    const size = Math.round(4 + 8 * Math.min(1, motion.progress / launchAt));
+    ellipse(colors.glow, x, y, size + 8, size + 3);
+    if (travel > 0) {
+      for (let i = 1; i <= 4; i++) {
+        const trail = Math.min(travel * 70, i * 7);
+        const tx = Math.round(x - direction * (size + trail));
+        const ty = y + ((Math.floor(travel * 12) + i * 3) % 7) - 3;
+        box(i % 2 ? colors.edge : colors.spark, tx, ty, 6 - i, 4 - Math.floor(i / 2));
+      }
+    }
+    if (motion.projectile === "fire") {
+      polygon(colors.edge, [[x - direction * (size + 8), y + 3], [x - direction * size, y - 5],
+        [x + direction * 2, y - size], [x + direction * size, y - 2],
+        [x + direction * (size - 3), y + size - 2], [x - direction * 3, y + size - 4]]);
+      ellipse(colors.core, x + direction * 3, y, size * .5, size * .46);
+    } else {
+      polygon(colors.edge, [[x - direction * size, y + 2], [x - direction * 5, y - size],
+        [x + direction * (size + 3), y - 1], [x + direction * 4, y + size], [x - direction * 5, y + 8]]);
+      polygon(colors.core, [[x - direction * 4, y - size + 3],
+        [x + direction * size, y - 1], [x - direction * 3, y + 3]]);
+    }
+  }
+
+  function bombExplosion({ ctx, box, ellipse }, x, y, colors, progress) {
+    if (progress >= .77) return;
+    ctx.save();
+    ctx.globalAlpha = 1 - progress / .77;
+    const radius = 11 + 50 * progress;
+    ellipse(colors.glow, x, y, radius + 16, radius + 9);
+    for (let i = 0; i < 6; i++) {
+      const angle = i * Math.PI / 3;
+      const px = x + Math.cos(angle) * radius * .59;
+      const py = y + Math.sin(angle) * radius * .5;
+      ellipse(progress < .22 ? colors.edge : "#6e555e", px, py, radius * .48, radius * .36);
+    }
+    if (progress < .23) ellipse(colors.core, x, y, 15 - 29 * progress, 12 - 23 * progress);
+    for (let i = 0; i < 9; i++) {
+      const angle = (i + .3) * Math.PI * 2 / 9;
+      const spread = radius + 8 + (i % 3) * 7;
+      const px = Math.round(x + Math.cos(angle) * spread);
+      const py = Math.round(y + Math.sin(angle) * spread + 23 * progress ** 2);
+      box(i % 2 ? colors.edge : colors.spark, px, py, 5, 3);
+    }
+    ctx.restore();
+  }
+
+  function projectileImpact({ ctx, box, ellipse, polygon }, motion, { x, feet }, after) {
+    const direction = motion.actor === "hero" ? 1 : -1;
+    const center = x - direction * 22;
+    const y = feet - 39;
+    const colors = projectiles[motion.projectile];
+    if (motion.projectile === "bomb") {
+      bombExplosion({ ctx, box, ellipse }, center, y, colors, after);
+      return;
+    }
+    if (after >= .46) return;
+    const { glow, edge, core, spark } = colors;
+    const radius = 6 + after * 53;
+    ctx.save();
+    ctx.globalAlpha = 1 - after / .46;
+    ellipse(glow, center, y, radius + 12, radius);
+    if (after < .16) ellipse(core, center, y, 11 - after * 32, 9 - after * 32);
+    for (let i = 0; i < 7; i++) {
+      const angle = i * 2 * Math.PI / 7;
+      const px = Math.round(center + Math.cos(angle) * radius - (motion.blocked ? direction * after * 24 : 0));
+      const py = Math.round(y + Math.sin(angle) * radius);
+      if (motion.projectile === "fire") box(i % 2 ? edge : spark, px, py, 5, 4);
+      else polygon(i % 2 ? edge : core, [[px, py - 5], [px + 4, py + 1], [px - 3, py + 4]]);
+    }
+    ctx.restore();
+  }
+
+  function battleImpact(tools, motion, fighters) {
+    const { ctx, box, polygon } = tools;
+    if (!motion || motion.progress < motion.impactAt) return;
+    const after = (motion.progress - motion.impactAt) / (1 - motion.impactAt);
+    const target = fighters[motion.target];
+    const frost = motion.effect === "freeze" || motion.effect === "thaw";
+    const fire = motion.effect === "burn";
+    if (motion.projectile && target) {
+      projectileImpact(tools, motion, target, after);
+    } else if (motion.actor && target && after < .5) {
+      const direction = motion.actor === "hero" ? 1 : -1;
+      const x = target.x + Math.round(direction * (after * 48 - 22));
+      const y = target.feet - 39;
+      ctx.save();
+      ctx.globalAlpha = 1 - after * 2;
+      const edge = fire ? "#ff974d" : frost ? "#9deaff" : motion.blocked ? "#97a9b5" : "#ffd291";
+      polygon(edge, [[x - 29 * direction, y + 22], [x + 9 * direction, y - 25],
+        [x + 19 * direction, y - 25], [x + 14 * direction, y - 8]]);
+      polygon("#fff2d6", [[x - 20 * direction, y + 12], [x + 13 * direction, y - 22],
+        [x + 12 * direction, y - 14]]);
+      ctx.restore();
+    }
+    if (motion.blocked && target) blockImpact(tools, target, motion.actor === "hero" ? -1 : 1, after);
+
+    if (!motion.projectile && !fire && !frost && after < .4) {
+      ctx.save();
+      ctx.globalAlpha = 1 - after / .4;
+      for (const side of motion.hits) {
+        const hit = fighters[side];
+        const radius = 8 + after * 75;
+        for (let i = 0; i < 6; i++) {
+          const angle = i * Math.PI / 3;
+          const x = Math.round(hit.x + Math.cos(angle) * radius);
+          const y = Math.round(hit.feet - 38 + Math.sin(angle) * radius);
+          box(i % 2 ? "#ffc479" : "#ffeacc", x, y, 4, 3);
+        }
+      }
+      ctx.restore();
+    }
+
+    const affected = fighters[motion.effectTarget];
+    if (!affected || after >= .85) return;
+    ctx.save();
+    ctx.globalAlpha = 1 - after / .85;
+    if (fire) {
+      flames(tools, affected.x, affected.feet, 1 - after, Math.floor(after * 21));
+      for (let i = 0; i < 6; i++) {
+        const x = affected.x + Math.round((i - 2.5) * (8 + 14 * after));
+        box(i % 2 ? "#ff974d" : "#ffd98e", x, affected.feet - 14 - i * 4 - Math.round(after * 62), 3, 3);
+      }
+    } else if (frost) {
+      for (let i = 0; i < 7; i++) {
+        const x = affected.x + Math.round((i - 3) * (8 + after * 9));
+        const y = affected.feet + 2 - Math.round(after * (8 + (i % 3) * 12));
+        polygon(i % 2 ? "#c9faff" : "#67c3dd", [[x - 5, y], [x + (i - 3) * 2, y - 11 - (i % 3) * 7], [x + 5, y - 3]]);
+      }
+    } else if (motion.effect === "heal") {
+      healingPulse(tools, affected, after);
+    } else if (motion.effect === "armor") {
+      armorPulse(tools, affected, after);
+    } else if (motion.effect === "extinguish") {
+      for (let i = 0; i < 4; i++) box("#c3d4d7", affected.x + i * 9 - 14, affected.feet - i * 7 - Math.round(after * 42), 5, 4);
+    }
+    ctx.restore();
+  }
+
+  function paintBattle(canvas, opponent, theme, state, motion = null) {
+    const tools = drawTools(canvas);
+    const { ctx, box, sprite, ellipse } = tools;
     const { width, height } = canvas;
     const mood = themes[theme]?.battle ?? themes.moss.battle;
     const background = ctx.createLinearGradient(0, 0, 0, height);
@@ -535,17 +812,33 @@ const Ruin = (() => {
       box(mood[1], x + 12, 15 + column % 2 * 8, 3, 94);
     }
     box(mood[2], 0, 103, width, height - 103);
+    const fighters = {
+      hero: fighterPose("hero", 98, 144, 7, state, motion),
+      enemy: fighterPose("enemy", 284, 114, opponent.rank === "boss" ? 7 : 6, state, motion),
+    };
     ellipse("#18221d", 100, 148, 67, 14);
     ellipse("#18221d", 284, 115, 58, 12);
     ellipse(mood[1], 100, 143, 67, 13);
     ellipse(mood[1], 284, 111, 58, 12);
-    sprite("hero", 63 + (pose.hero ?? 0), 67, 7);
-    if (!defeated) {
-      const scale = opponent.rank === "boss" ? 7 : 6;
-      const x = 284 - 7 * scale + (pose.enemy ?? 0);
-      sprite(monsterSprite(opponent), x, 114 - 12 * scale, scale);
-      if (opponent.rank !== "standard") box(opponent.rank === "boss" ? "#ff9472" : "#f1c97e", x + 6 * scale, 114 - 12 * scale, 2 * scale, scale / 2);
+    for (const [side, fighter] of Object.entries(fighters)) {
+      if (!fighter.alpha) continue;
+      const { x, feet, scale, attacking, alpha } = fighter;
+      const hero = side === "hero";
+      const top = feet - (hero ? 11 : 12) * scale;
+      const throwing = motion?.actor === side && motion.projectile === "bomb" && motion.progress < .35;
+      const heroPose = throwing ? heroThrow : attacking ? heroStrike : "hero";
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      sprite(hero ? heroPose : monsterSprite(opponent), x - (hero ? 5 : 7) * scale, top, scale);
+      if (!hero && opponent.rank !== "standard") {
+        box(opponent.rank === "boss" ? "#ff9472" : "#f1c97e", x - scale, top, 2 * scale, scale / 2);
+      }
+      if (state[`${side}Frozen`]) iceShell(tools, x, feet, feet - top);
+      if (state[`${side}Burning`]) flames(tools, x, feet, 0, Math.floor((motion?.progress ?? 0) * 19));
+      ctx.restore();
     }
+    projectileFlight(tools, motion, fighters);
+    battleImpact(tools, motion, fighters);
   }
 
   return { size, sightRadius, tiles, themes, enemy, createRun, pickEnemies, walkable, movementPath, visibleTiles, nearbyEnemies, loadArt, paint, paintBattle };

@@ -47,7 +47,9 @@ a { color: var(--mint); }
 @media (max-width: 760px) { .maker { grid-template-columns: 1fr; } }
 .room-dimensions label { display: grid; }
 .room-dimensions input { width: 5.2rem; }
+.maker .exit-links { margin-block: 8px; }
 .exit-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
+.exit-link select { min-width: 0; max-width: 100%; }
 #campaign-issues { color: var(--gold); }
 .maker-grid [data-clipped] { background: #161d1999; outline: 1px solid #db9777; outline-offset: -2px; }
 #enemy-profile { margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
