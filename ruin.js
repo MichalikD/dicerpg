@@ -3,29 +3,18 @@
 const Ruin = (() => {
   const size = 16;
   const sightRadius = 4;
-  const ranks = {
-    standard: { name: "Standard", milestones: [5, 10, 20] },
-    elite: { name: "Elite", milestones: [2, 4, 8] },
-    boss: { name: "Boss", milestones: [1, 2, 3] },
+  const tiles = {
+    "#": { name: "Wand", art: "wall" },
+    ".": { name: "Boden", walkable: true },
+    "~": { name: "Wasser", walkable: true, art: "water" },
+    "^": { name: "Glut", walkable: true, art: "embers", damage: 1 },
+    m: { name: "Mooswand", art: "moss-wall" },
+    o: { name: "Säule", art: "pillar" },
   };
-  const hues = { moss: "Moos", stone: "Stein", basalt: "Basalt", ember: "Glut", deep: "Schiefer" };
-  const enemies = {
-    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, attacks: ["strike", "strike", "powerStrike", "windUp"] },
-    stoneSentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, attacks: ["strike", "powerStrike", "windUp", "windUp"] },
-    cinderWalker: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, attacks: ["emberStrike", "emberStrike", "strike", "windUp"] },
-    basaltBreaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, attacks: ["prepareBreakingStrike", "strike", "strike", "powerStrike"] },
-    slateCreeper: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, attacks: ["strike", "strike", "powerStrike", "armoredStance"] },
-    flameSentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, attacks: ["emberStrike", "emberStrike", "windUp", "strike"], rewards: ["coolingBlast"] },
-    depthSentinel: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, attacks: ["armoredStance", "powerStrike", "strike"], rewards: ["lifeSpring"] },
-    rootColossus: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, attacks: ["strike", "emberStrike", "powerStrike", "windUp"] },
-    mob: { rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, hue: "moss", gold: 10, attacks: ["strike", "strike", "strike", "strike"] },
-  };
-
   function enemy(kind, fields) {
-    const profile = fields?.profile ?? enemies[kind];
-    const rank = profile.rank ?? "standard";
-    return { type: "enemy", ...profile, rank, milestones: profile.milestones ?? ranks[rank].milestones,
-      profileId: profile.id ?? kind, boss: rank === "boss", ...fields };
+    const { profile, ...placement } = fields ?? {};
+    const { id, ...definition } = Rules.enemyProfile({ kind, profile });
+    return { type: "enemy", ...definition, profileId: id, boss: definition.rank === "boss", ...placement };
   }
 
   const firstFloor = {
@@ -338,7 +327,6 @@ const Ruin = (() => {
 
   const floorThemes = ["moss", "ember", "deep"];
   const floorVariants = 5;
-  const tileOverlays = { "~": "water", "^": "embers", o: "pillar" };
   const objectSprites = {
     chest: "chest", cache: "cache", spring: "spring", door: "door", fork: "door", inscription: "inscription",
   };
@@ -347,8 +335,8 @@ const Ruin = (() => {
 
   function loadArt() {
     const files = {
-      sprites: ["hero", ...Object.keys(hues).map(hue => `monster-${hue}`)],
-      tiles: ["wall", "moss-wall", "floor-moss-detail", ...Object.values(tileOverlays),
+      sprites: ["hero", ...Object.keys(Rules.hues).map(hue => `monster-${hue}`)],
+      tiles: ["floor-moss-detail", ...Object.values(tiles).flatMap(tile => tile.art ? [tile.art] : []),
         ...floorThemes.flatMap(theme => Array.from({ length: floorVariants }, (_, i) => `floor-${theme}-${i + 1}`))],
       objects: [...new Set(Object.values(objectSprites)), "exit-open", "exit-locked", "torch"],
     };
@@ -368,7 +356,7 @@ const Ruin = (() => {
   const key = (x, y) => `${x},${y}`;
 
   function walkable(level, x, y) {
-    return [".", "~", "^"].includes(level.tiles[y]?.[x]);
+    return tiles[level.tiles[y]?.[x]]?.walkable ?? false;
   }
 
   function visibleTiles(level, hero) {
@@ -419,22 +407,21 @@ const Ruin = (() => {
 
   function paint(canvas, level, hero, known, lit, cleared, unlocked, view, time) {
     const { ctx, box, sprite } = drawTools(canvas);
-    const { tiles } = level;
     box("#131b18", 0, 0, canvas.width, canvas.height);
     ctx.save();
     ctx.translate(-view.x, -view.y);
     const theme = floorThemes.includes(level.theme) ? level.theme : "moss";
-    tiles.forEach((row, y) => [...row].forEach((tile, x) => {
+    level.tiles.forEach((row, y) => [...row].forEach((tile, x) => {
       const px = x * size;
       const py = y * size;
       const variation = (x * 41 + y * 67 + x * y * 31) % 97;
       if (tile === "#" || tile === "m") {
-        sprite(tile === "m" || variation > 60 ? "moss-wall" : "wall", px, py);
+        sprite(tiles[tile === "#" && variation > 60 ? "m" : tile].art, px, py);
         return;
       }
 
       sprite(`floor-${theme}-${variation % floorVariants + 1}`, px, py);
-      const overlay = tileOverlays[tile] ?? (variation > 78 ? "floor-moss-detail" : null);
+      const overlay = tiles[tile]?.art ?? (variation > 78 ? "floor-moss-detail" : null);
       if (overlay) sprite(overlay, px, py);
       if (tile === "~") {
         box("#68928a", px + 3 + (variation + time) % 4, py + 5, 5, 1);
@@ -476,7 +463,7 @@ const Ruin = (() => {
     }
 
     if (lit) {
-      tiles.forEach((row, y) => [...row].forEach((_, x) => {
+      level.tiles.forEach((row, y) => [...row].forEach((_, x) => {
         const tile = key(x, y);
         if (!lit.has(tile)) box(known.has(tile) ? "#1019159e" : "#141918", x * size, y * size, size, size);
       }));
@@ -516,5 +503,5 @@ const Ruin = (() => {
     }
   }
 
-  return { size, sightRadius, ranks, hues, enemies, enemy, createRun, pickEnemies, walkable, visibleTiles, nearbyEnemies, loadArt, paint, paintBattle };
+  return { size, sightRadius, tiles, enemy, createRun, pickEnemies, walkable, visibleTiles, nearbyEnemies, loadArt, paint, paintBattle };
 })();

@@ -2,7 +2,6 @@
 
 const RoomFiles = (() => {
   const storageKey = "dicerpg.mapmaker.v1";
-  const tiles = { "#": "Wand", ".": "Boden", "~": "Wasser", "^": "Glut", m: "Mooswand", o: "Säule" };
   const cellKey = ({ x, y }) => `${x},${y}`;
   const lootPools = { items: "Verbrauchsitems", abilities: "W6-Fähigkeiten", mixed: "Items und Fähigkeiten" };
 
@@ -103,23 +102,20 @@ const RoomFiles = (() => {
     return transaction(data => data).catch(legacyData);
   }
 
-  function updateBestiary(records, opponent, seen, won) {
-    const id = opponent.profileId;
+  function updateBestiary(records, id, seen, won) {
     const previous = records[id];
     const observed = { ...previous?.seen };
     for (const [move, effects] of Object.entries(seen)) {
       observed[move] = [...new Set([...(observed[move] ?? []), ...effects])];
     }
-    const { name, rank, milestones, attacks, health, initiative, gold, power } = opponent;
-    records[id] = { wins: (previous?.wins ?? 0) + Number(won), seen: observed,
-      profile: { name, rank, milestones, attacks, health, initiative, gold, power } };
+    records[id] = { wins: (previous?.wins ?? 0) + Number(won), seen: observed };
     return records[id];
   }
 
-  function recordEncounter(opponent, seen, won) {
+  function recordEncounter(id, seen, won) {
     return transaction(data => {
       data.bestiary ??= {};
-      return updateBestiary(data.bestiary, opponent, seen, won);
+      return updateBestiary(data.bestiary, id, seen, won);
     });
   }
 
@@ -180,35 +176,52 @@ const RoomFiles = (() => {
 
   function readEnemyProfile(value) {
     const name = typeof value?.name === "string" ? value.name.trim() : "";
-    const { id, rank, hue, health, initiative, power, gold, attacks, milestones, rewards } = value ?? {};
+    const { id, rank, hue, health, initiative, power, gold, actionWeights, milestones, rewards } = value ?? {};
     const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+    const entries = actionWeights && typeof actionWeights === "object" && !Array.isArray(actionWeights)
+      ? Object.entries(actionWeights) : [];
+    if (entries.length < Rules.enemyActionMinimum || !entries.every(([move, weight]) => Object.hasOwn(Rules.actions, move) && within(weight, 1, Rules.enemyWeightLimit)) ||
+      entries.reduce((sum, [, weight]) => sum + weight, 0) > Rules.enemyWeightLimit) {
+      throw new Error(`Verteile bis zu ${Rules.enemyWeightLimit} ganze Gewichtspunkte auf mindestens ${Rules.enemyActionMinimum} bekannte Aktionen.`);
+    }
     if (!name || name.length > 60 || typeof id !== "string" ||
-      !/^custom-[a-f0-9-]{36}$/.test(id) || !Object.hasOwn(Ruin.ranks, rank) || !Object.hasOwn(Ruin.hues, hue) ||
-      !within(health, 1, 200) || !within(initiative, 0, 20) || !within(power, -3, 10) || !within(gold, 0, 50) ||
-      !Array.isArray(attacks) || attacks.length > 40 || new Set(attacks).size < 3 ||
-      !attacks.every(move => Object.hasOwn(Rules.actions, move)) ||
-      !Array.isArray(milestones) || milestones.length !== 3 ||
-      !milestones.every((count, i) => within(count, i ? milestones[i - 1] + 1 : 1, 200)) ||
+      !/^custom-[a-f0-9-]{36}$/.test(id) || !Object.hasOwn(Rules.ranks, rank) || !Object.hasOwn(Rules.hues, hue) ||
+      !Object.entries(Rules.enemyStatLimits).every(([stat, range]) => within(value[stat], ...range)) ||
+      (milestones !== undefined && (!Array.isArray(milestones) || milestones.length !== Rules.ranks[rank].milestones.length ||
+        !milestones.every((count, i) => within(count, i ? milestones[i - 1] + 1 : 1, Rules.enemyMilestoneLimit)))) ||
       (rewards !== undefined && (!Array.isArray(rewards) || rewards.length > 3 ||
         !rewards.every(ability => Object.hasOwn(Rules.actions, ability))))) {
-      throw new Error("Gib dem Profil einen Namen, mindestens drei Aktionen und drei ansteigende Kompendiumsschwellen.");
+      throw new Error("Prüfe den Namen, die Profilwerte und die drei ansteigenden Kompendiumsschwellen.");
     }
-    return { id, name, rank, hue, health, initiative, power, gold, attacks: [...attacks],
-      milestones: [...milestones], ...(rewards?.length ? { rewards: [...rewards] } : {}) };
+    return { id, name, rank, hue, health, initiative, power, gold, actionWeights: Object.fromEntries(entries),
+      ...(milestones ? { milestones: [...milestones] } : {}), ...(rewards?.length ? { rewards: [...rewards] } : {}) };
   }
 
   function readEnemyChoice(choice) {
     if (choice?.profile) return { profile: readEnemyProfile(choice.profile) };
     const kind = choice?.kind;
-    if (Object.hasOwn(Ruin.enemies, kind)) return { kind };
+    if (Object.hasOwn(Rules.enemies, kind)) return { kind };
     throw new Error("Ein Gegnerprofil ist unbekannt.");
+  }
+
+  function enemyChoices(rooms) {
+    const choices = new Map(Object.keys(Rules.enemies).map(kind => [kind, { kind }]));
+    for (const room of rooms) {
+      for (const object of room.objects) {
+        if (object.type !== "enemy") continue;
+        for (const choice of object.options ?? [object]) {
+          if (choice.profile) choices.set(choice.profile.id, { profile: choice.profile });
+        }
+      }
+    }
+    return choices;
   }
 
   function readRoom(value) {
     const grid = value?.tiles;
     if (!Array.isArray(grid) || grid.length < 5 || grid.length > heightLimit || typeof grid[0] !== "string" ||
       grid[0].length < 5 || grid[0].length > widthLimit ||
-      !grid.every(row => typeof row === "string" && row.length === grid[0].length && [...row].every(tile => Object.hasOwn(tiles, tile)))) {
+      !grid.every(row => typeof row === "string" && row.length === grid[0].length && [...row].every(tile => Object.hasOwn(Ruin.tiles, tile)))) {
       throw new Error("Ein Raum braucht ein rechteckiges Raster mit 5–48 Spalten und 5–36 Zeilen.");
     }
     const position = point => {
@@ -354,5 +367,5 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { tiles, lootPools, lootName, chestLabel, chestContents, lootQuality, widthLimit, heightLimit, load, save, recordEncounter, updateBestiary, deleteRoom, blank, readEnemyProfile, readRoom, problems, placeObjects, playable, campaignExit, campaignIssues, decode };
+  return { lootPools, lootName, chestLabel, chestContents, lootQuality, widthLimit, heightLimit, load, save, recordEncounter, updateBestiary, deleteRoom, blank, enemyChoices, readEnemyProfile, readRoom, problems, placeObjects, playable, campaignExit, campaignIssues, decode };
 })();

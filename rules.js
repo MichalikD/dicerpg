@@ -4,67 +4,86 @@ const Rules = (() => {
   const baseStats = { life: 22, damage: 0, initiative: 1 };
   const initialFaces = ["bladeStrike", "fireBurst", "raiseShield", "healing", "bladeStrike", "fireBurst"];
   const dice = { w6: 6, w20: 20 };
+  const rollStarts = [1, 7, 16];
+  const rollBands = rollStarts.map((start, i) => [start, (rollStarts[i + 1] ?? dice.w20 + 1) - 1]);
   const effects = { armorTurns: 2, maxArmor: 6, burnDamage: 2, stagger: 3, extinguishAt: 11 };
   const guard = { cost: 2, block: 2 };
   const actions = {
     bladeStrike: { name: "Klingenhieb", symbol: "⚔", impact: [4, 6, 8], effect: "Schaden",
-      status: "break", threshold: 16,
-      trait: "Brechen ab W20 16",
-      detail: "Ab W20 16: Der Gegner ist gebrochen. Sein nächster Schadensangriff ist um bis zu 3 schwächer." },
+      status: "break", threshold: 16 },
     fireBurst: { name: "Feuerstoß", symbol: "🔥", impact: [1, 3, 5], effect: "Schaden",
-      status: "burn", threshold: 7,
-      trait: "Brand ab W20 7",
-      detail: "Ab W20 7 setzt der Feuerstoß den Gegner in Brand. Nach seinem Zug würfelt er auf Löschen. Ab W20 11 erlischt der Brand, sonst verliert er 2 LP." },
+      status: "burn", threshold: 7 },
     coldCrystal: { name: "Kältekristall", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
-      status: "freeze", threshold: 16,
-      trait: "Einfrieren ab W20 16",
-      detail: "Ab W20 16 friert der Gegner ein und setzt seine nächste Aktion aus. Ein bestehender Brand kann weiterwirken." },
+      status: "freeze", threshold: 16 },
     coolingBlast: { name: "Kühlstoß", symbol: "❄", impact: [1, 3, 5], effect: "Schaden",
-      status: "extinguish", threshold: 7,
-      trait: "Löscht deinen Brand ab W20 7",
-      detail: "Ab W20 7 löscht der Kühlstoß deinen Brand, bevor ein Löschwurf nötig wird." },
+      status: "extinguish", threshold: 7 },
     bladeFeint: { name: "Klingenfinte", symbol: "↗", impact: [1, 3, 5], effect: "Schaden",
-      status: "strip", threshold: 7,
-      trait: "Entfernt Panzer ab W20 7",
-      detail: "Ab W20 7 entfernt die Finte den aktuellen Panzer des Gegners, bevor sie Schaden verursacht." },
-    raiseShield: { name: "Schild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung",
-      trait: "Hält 2 Gegneraktionen",
-      detail: "Rüstung fängt Schaden ab und hält zwei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Wert aus übriger und neu gewürfelter Rüstung und startet die Dauer neu." },
-    ironShield: { name: "Eisenschild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3,
-      trait: "Hält 3 Gegneraktionen",
-      detail: "Rüstung fängt Schaden ab und hält drei Gegneraktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Rüstungswert und startet seine eigene Dauer." },
-    healing: { name: "Heilung", symbol: "✚", impact: [2, 4, 6], effect: "Heilung",
-      detail: "Stellt sofort LP bis zum Maximum wieder her." },
+      status: "strip", threshold: 7 },
+    raiseShield: { name: "Schild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung" },
+    ironShield: { name: "Eisenschild", symbol: "🛡", impact: [2, 4, 6], effect: "Rüstung", armorTurns: 3 },
+    healing: { name: "Heilung", symbol: "✚", impact: [2, 4, 6], effect: "Heilung" },
     emberLance: { name: "Glutlanze", symbol: "✹", impact: [2, 6, 11], effect: "Schaden",
       detail: "Verursacht sofort Schaden. Ein hoher W20-Wurf entfaltet die volle Wirkung." },
-    lifeSpring: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung",
-      detail: "Stellt sofort LP bis zum Maximum wieder her." },
+    lifeSpring: { name: "Lebensquell", symbol: "✚", impact: [3, 5, 8], effect: "Heilung" },
     strike: { name: "Hieb", symbol: "⚔", impact: [3, 4, 5], effect: "Schaden" },
     powerStrike: { name: "Wuchthieb", symbol: "⚔", impact: [5, 6, 7], effect: "Schaden" },
     windUp: { name: "Ausholen", symbol: "↗", effect: "Vorbereitung", prepares: "heavyBlow" },
     prepareBreakingStrike: { name: "Brechhieb vorbereiten", symbol: "↗", effect: "Vorbereitung", prepares: "breakingStrike" },
     breakingStrike: { name: "Brechhieb", symbol: "⚔", impact: [5, 6, 7], effect: "Schaden",
-      status: "break", needsHit: true, trait: "Bricht bei LP-Verlust" },
+      status: "break", needsHit: true },
     armoredStance: { name: "Panzerhaltung", symbol: "🛡", impact: [3, 3, 3], effect: "Rüstung",
-      armorTurns: 0, trait: "Hält bis zum Verbrauch",
-      detail: "Setzt die Rüstung auf 3. Sie hält bis zum Verbrauch." },
+      armorTurns: 0 },
     heavyBlow: { name: "Schwerer Schlag", symbol: "⚔", impact: [8, 9, 10], effect: "Schaden" },
     emberStrike: { name: "Gluthieb", symbol: "🔥", impact: [3, 4, 5], effect: "Schaden",
-      status: "burn", threshold: 7, needsHit: true, trait: "Brand bei LP-Verlust ab W20 7" },
+      status: "burn", threshold: 7, needsHit: true },
   };
-  const defaultAttacks = ["strike", "powerStrike", "windUp"];
-  const statusDescription = {
-    extinguish: "Löscht den eigenen Brand", burn: "Setzt das Ziel in Brand", break: "Bricht das Ziel",
-    freeze: "Friert das Ziel für seine nächste Aktion ein", strip: "Entfernt die gegnerische Rüstung vor dem Treffer",
+  const defaultActionWeights = { strike: 1, powerStrike: 1, windUp: 1 };
+  const enemyActionMinimum = 3;
+  const enemyWeightLimit = 40;
+  const enemyMilestoneLimit = 200;
+  const enemyStatLimits = { health: [1, 200], initiative: [0, 20], power: [-3, 10], gold: [0, 50] };
+  const ranks = {
+    standard: { name: "Standard", milestones: [5, 10, 20] },
+    elite: { name: "Elite", milestones: [2, 4, 8] },
+    boss: { name: "Boss", milestones: [1, 2, 3] },
   };
-  const statusLabel = { extinguish: "Eigener Brand erlischt", burn: "Brand", break: "Brechen", freeze: "Einfrieren" };
+  const hues = { moss: "Moos", stone: "Stein", basalt: "Basalt", ember: "Glut", deep: "Schiefer" };
+  const enemies = {
+    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, actionWeights: { strike: 2, powerStrike: 1, windUp: 1 } },
+    stoneSentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, actionWeights: { strike: 1, powerStrike: 1, windUp: 2 } },
+    cinderWalker: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, actionWeights: { emberStrike: 2, strike: 1, windUp: 1 } },
+    basaltBreaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, actionWeights: { prepareBreakingStrike: 1, strike: 2, powerStrike: 1 } },
+    slateCreeper: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, actionWeights: { strike: 2, powerStrike: 1, armoredStance: 1 } },
+    flameSentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, actionWeights: { emberStrike: 2, windUp: 1, strike: 1 }, rewards: ["coolingBlast"] },
+    depthSentinel: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, actionWeights: { armoredStance: 1, powerStrike: 1, strike: 1 }, rewards: ["lifeSpring"] },
+    rootColossus: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, actionWeights: { strike: 1, emberStrike: 1, powerStrike: 1, windUp: 1 } },
+    mob: { rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, hue: "moss", gold: 10, actionWeights: { strike: 4 } },
+  };
+
+  function enemyProfile({ kind, profile }) {
+    const definition = profile ?? (Object.hasOwn(enemies, kind) ? enemies[kind] : null);
+    if (!definition) return null;
+    const rank = definition.rank ?? "standard";
+    return { ...definition, id: definition.id ?? kind, rank, milestones: definition.milestones ?? ranks[rank].milestones };
+  }
+
+  const statuses = {
+    extinguish: { label: "Eigener Brand erlischt", description: "Löscht den eigenen Brand" },
+    burn: { label: "Brand", description: "Setzt das Ziel in Brand",
+      detail: `Nach dem eigenen Zug wird auf Löschen gewürfelt. Ab W20 ${effects.extinguishAt} erlischt der Brand, sonst kostet er ${effects.burnDamage} LP.` },
+    break: { label: "Brechen", description: "Bricht das Ziel",
+      detail: `Der nächste Schadensangriff des Ziels ist um bis zu ${effects.stagger} schwächer.` },
+    freeze: { label: "Einfrieren", description: "Friert das Ziel für seine nächste Aktion ein",
+      detail: "Ein bestehender Brand kann weiterwirken." },
+    strip: { label: "Entfernt Panzer", description: "Entfernt die gegnerische Rüstung vor dem Treffer" },
+  };
   const combatFields = {
     hero: { armor: "armor", armorTurns: "armorTurns", burning: "heroBurning", broken: "heroBroken", frozen: "heroFrozen", charged: "heroCharged" },
     enemy: { armor: "enemyArmor", armorTurns: "enemyArmorTurns", burning: "enemyBurning", broken: "enemyBroken", frozen: "enemyFrozen", charged: "charged" },
   };
   const items = {
-    potion: { name: "Heiltrank", heal: 8, price: 4, summary: "+8 LP" },
-    bomb: { name: "Glutbombe", damage: 4, price: 3, summary: "4 Schaden und Brand" },
+    potion: { name: "Heiltrank", heal: 8, price: 4, get summary() { return `+${this.heal} LP`; } },
+    bomb: { name: "Glutbombe", damage: 4, price: 3, get summary() { return `${this.damage} Schaden und Brand`; } },
     salt: { name: "Löschsalz", price: 3, summary: "Löscht deinen Brand sofort" },
   };
 
@@ -82,20 +101,44 @@ const Rules = (() => {
 
   function actionDetail(action) {
     if (action.detail) return action.detail;
-    if (action.prepares) return `Deine nächste ausgespielte W6-Aktion wird zu ${actions[action.prepares].name}.`;
-    return action.status ? `${describeStatus(action)}.` : "Verursacht sofort Schaden.";
+    if (action.prepares) return `Bereitet ${actions[action.prepares].name} für die nächste Aktion vor.`;
+    if (action.effect === "Heilung") return "Stellt sofort LP bis zum Maximum wieder her.";
+    if (action.effect === "Rüstung") {
+      const turns = armorDuration(action);
+      return turns ? `Rüstung fängt Schaden ab und hält ${turns} gegnerische Aktionen, einschließlich der laufenden. Ein neuer Schild verwendet den höheren Rüstungswert und startet die Dauer neu.`
+        : `Setzt die Rüstung auf ${action.impact[0]}. Sie hält bis zum Verbrauch.`;
+    }
+    if (action.status) return [`${describeStatus(action)}.`, statuses[action.status].detail].filter(Boolean).join(" ");
+    return "Verursacht sofort Schaden.";
   }
 
-  function describeStatus(action, withThreshold = true) {
-    return statusDescription[action.status] + (action.needsHit ? " bei LP-Verlust" : "") +
+  function armorDuration(action) {
+    return action.armorTurns ?? effects.armorTurns;
+  }
+
+  function actionTrait(action) {
+    if (action.effect === "Rüstung") {
+      const turns = armorDuration(action);
+      return turns ? `Hält ${turns} gegnerische Aktionen` : "Hält bis zum Verbrauch";
+    }
+    return action.status ? describeStatus(action, true, statuses[action.status].label) : "";
+  }
+
+  function describeStatus(action, withThreshold = true, text = statuses[action.status].description) {
+    return text + (action.needsHit ? " bei LP-Verlust" : "") +
       (withThreshold && action.threshold ? ` ab W20 ${action.threshold}` : "");
   }
 
   function chooseIntent(opponent, random, previous) {
-    const moves = opponent.attacks ?? defaultAttacks;
-    const choices = actions[previous]?.effect === "Rüstung" && moves.some(id => actions[id].effect !== "Rüstung")
-      ? moves.filter(id => actions[id].effect !== "Rüstung") : moves;
-    return choices[Math.floor(random() * choices.length)];
+    const moves = Object.entries(opponent.actionWeights ?? defaultActionWeights);
+    const nonArmorMoves = actions[previous]?.effect === "Rüstung" ? moves.filter(([id]) => actions[id].effect !== "Rüstung") : moves;
+    const choices = nonArmorMoves.length ? nonArmorMoves : moves;
+    const total = choices.reduce((sum, [, weight]) => sum + weight, 0);
+    let ticket = Math.floor(random() * total);
+    for (const [id, weight] of choices) {
+      if (ticket < weight) return id;
+      ticket -= weight;
+    }
   }
 
   function enemyImpact(action, opponent) {
@@ -103,8 +146,8 @@ const Rules = (() => {
   }
 
   function enemyActions(opponent, { damage = true, seen } = {}) {
-    const choices = opponent.attacks ?? defaultAttacks;
-    return [...new Set(choices)].flatMap(id => {
+    const choices = Object.keys(opponent.actionWeights ?? defaultActionWeights);
+    return choices.flatMap(id => {
       const observed = seen?.[id];
       if (seen && !observed) return [];
       const action = actions[id];
@@ -185,7 +228,7 @@ const Rules = (() => {
   }
 
   function rollTier(w20) {
-    return w20 >= 16 ? 2 : w20 >= 7 ? 1 : 0;
+    return w20 >= rollBands[2][0] ? 2 : w20 >= rollBands[1][0] ? 1 : 0;
   }
 
   function rolledAmount(fight) {
@@ -211,7 +254,7 @@ const Rules = (() => {
       return { amount: Math.min(maxHealth - fight[actor], strength) };
     }
     if (action.effect === "Rüstung") {
-      const turns = action.armorTurns ?? effects.armorTurns;
+      const turns = armorDuration(action);
       const amount = turns ? Math.min(effects.maxArmor, Math.max(fight[source.armor], strength)) : strength;
       return { amount, turns, extra: turns ? `${turns} gegnerische Aktionen` : "Hält bis zum Verbrauch" };
     }
@@ -230,7 +273,7 @@ const Rules = (() => {
       weakened ? `Brechen −${weakened}` : "",
       blocked ? `Abfangen blockt ${blocked}` : "",
       armor ? `Panzer −${armor}` : "",
-      statusLabel[effect],
+      effect !== "strip" ? statuses[effect]?.label : "",
     ].filter(Boolean).join(" · ");
     return { amount, armor, effect, extra };
   }
@@ -300,7 +343,7 @@ const Rules = (() => {
   function performEnemyAction(fight, random, guarded) {
     const action = actions[fight.intent];
     const damage = action.effect === "Schaden";
-    const rolls = damage || action.effect === "Heilung" || (action.effect === "Rüstung" && action.armorTurns !== 0);
+    const rolls = damage || action.effect === "Heilung" || (action.effect === "Rüstung" && armorDuration(action) > 0);
     const w20 = rolls ? 1 + Math.floor(random() * dice.w20) : null;
     const rolled = enemyImpact(action, fight.opponent)[rollTier(w20)] ?? 0;
     const outcome = actionOutcome(fight, "enemy", action, w20, rolled, guarded);
@@ -417,6 +460,7 @@ const Rules = (() => {
     return { round, before, frames, reactionIndex: enemyResponse() };
   }
 
-  return { baseStats, initialFaces, dice, guard, effects, actions, actionDetail, beginFight, validRoll, commitRoll,
+  return { baseStats, initialFaces, dice, rollBands, guard, effects, actions, ranks, hues, enemies, enemyProfile,
+    enemyActionMinimum, enemyWeightLimit, enemyMilestoneLimit, enemyStatLimits, actionDetail, actionTrait, beginFight, validRoll, commitRoll,
     reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, initiative, enemyOpening, items, canUseItem, potionRecovery, rollTier };
 })();

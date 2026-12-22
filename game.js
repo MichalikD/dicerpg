@@ -43,11 +43,9 @@ const upgrades = [
 ];
 
 const classes = [
-  { name: "Abenteurer", faces: Rules.initialFaces, summary: "2 Klingenhiebe · 2 Feuerstöße · Schild · Heilung" },
-  { name: "Schildwächter", faces: ["bladeStrike", "bladeStrike", "fireBurst", "raiseShield", "raiseShield", "healing"],
-    summary: "2 Klingenhiebe · Feuerstoß · 2 Schilde · Heilung" },
-  { name: "Brandwirker", faces: ["fireBurst", "fireBurst", "fireBurst", "bladeStrike", "raiseShield", "healing"],
-    summary: "3 Feuerstöße · Klingenhieb · Schild · Heilung" },
+  { name: "Abenteurer", faces: Rules.initialFaces },
+  { name: "Schildwächter", faces: ["bladeStrike", "bladeStrike", "fireBurst", "raiseShield", "raiseShield", "healing"] },
+  { name: "Brandwirker", faces: ["fireBurst", "fireBurst", "fireBurst", "bladeStrike", "raiseShield", "healing"] },
 ];
 const tutorialKey = "dicerpg.tutorial";
 const tutorialRolls = [{ w6: 1, w20: 13 }, { w6: 2, w20: 17 }, { w6: 1, w20: 17 }];
@@ -65,7 +63,7 @@ const tutorialRoom = {
   ],
   objects: [
     { type: "chest", x: 3, y: 3, loot: { mode: "fixed", kind: "item", id: "potion" } },
-    Ruin.enemy("mossling", { name: "Übungswächter", health: 13, x: 8, y: 3, guardian: true, attacks: ["windUp", "strike", "powerStrike"], gold: 0 }),
+    Ruin.enemy("mossling", { name: "Übungswächter", health: 13, x: 8, y: 3, guardian: true, actionWeights: { windUp: 1, strike: 1, powerStrike: 1 }, gold: 0 }),
     { type: "exit", x: 11, y: 3 },
   ],
 };
@@ -166,6 +164,7 @@ let notice = "";
 let journey = "class";
 let fight = null;
 let bestiary = {};
+let enemyChoices;
 let encounterNotes = {};
 let encounterRecorded = false;
 let queuedEnemies = [];
@@ -541,9 +540,10 @@ function moveTo(next) {
   const object = level.objects.find(item => item.x === next.x && item.y === next.y && !cleared.has(item));
   notice = "";
   hero = next;
-  if (level.tiles[next.y][next.x] === "^") {
-    health--;
-    notice = "Die heiße Glut kostet dich 1 LP.";
+  const terrain = Ruin.tiles[level.tiles[next.y][next.x]];
+  if (terrain.damage) {
+    health = Math.max(0, health - terrain.damage);
+    notice = `${terrain.name} kostet dich ${terrain.damage} LP.`;
     if (!health) {
       journey = "lost";
       renderAfterAction();
@@ -865,26 +865,30 @@ function finishEncounterRecord(won) {
   if (tutorial || testRoom || encounterRecorded) return;
   encounterRecorded = true;
   if (!won && !Object.keys(encounterNotes).length) return;
-  const opponent = fight.opponent;
+  const { profileId } = fight.opponent;
   const notes = encounterNotes;
-  RoomFiles.updateBestiary(bestiary, opponent, notes, won);
-  RoomFiles.recordEncounter(opponent, notes, won).then(entry => {
-    bestiary[opponent.profileId] = entry;
+  RoomFiles.updateBestiary(bestiary, profileId, notes, won);
+  RoomFiles.recordEncounter(profileId, notes, won).then(entry => {
+    bestiary[profileId] = entry;
   }).catch(() => {
     // Observations are still available in the current page.
   });
 }
 
-function bestiaryStage(entry) {
-  return entry.profile.milestones.filter(count => entry.wins >= count).length;
+function bestiaryEntry(id) {
+  const entry = bestiary[id];
+  const choice = enemyChoices.get(id);
+  if (!entry || !choice) return null;
+  const profile = Rules.enemyProfile(choice);
+  const stage = profile.milestones.filter(count => entry.wins >= count).length;
+  return stage ? { id, profile, stage, wins: entry.wins, seen: entry.seen } : null;
 }
 
 function renderBestiaryEntry() {
-  const entry = bestiary[get("bestiary-enemy").value];
-  const stage = entry ? bestiaryStage(entry) : 0;
-  get("bestiary-entry").hidden = !stage;
-  if (!stage) return;
-  const { profile, wins, seen } = entry;
+  const entry = bestiaryEntry(get("bestiary-enemy").value);
+  get("bestiary-entry").hidden = !entry;
+  if (!entry) return;
+  const { profile, stage, wins, seen } = entry;
   get("bestiary-name").textContent = profile.name;
   const count = `${wins} ${wins === 1 ? "Sieg" : "Siege"}`;
   get("bestiary-progress").textContent = stage === 3 ? `${count} · Vollständiges Profil`
@@ -902,13 +906,13 @@ function renderBestiaryEntry() {
 }
 
 function openBestiary(id) {
-  const entries = Object.entries(bestiary).filter(([, entry]) => bestiaryStage(entry))
-    .sort(([, a], [, b]) => a.profile.name.localeCompare(b.profile.name, "de"));
+  const entries = Object.keys(bestiary).map(bestiaryEntry).filter(Boolean)
+    .sort((a, b) => a.profile.name.localeCompare(b.profile.name, "de"));
   const select = get("bestiary-enemy");
-  select.replaceChildren(...entries.map(([key, { profile }]) => new Option(profile.name, key)));
+  select.replaceChildren(...entries.map(({ id, profile }) => new Option(profile.name, id)));
   select.hidden = get("bestiary-label").hidden = !entries.length;
   get("bestiary-empty").hidden = Boolean(entries.length);
-  if (id && entries.some(([key]) => key === id)) select.value = id;
+  if (id && entries.some(entry => entry.id === id)) select.value = id;
   renderBestiaryEntry();
   get("bestiary").showModal();
 }
@@ -916,7 +920,7 @@ function openBestiary(id) {
 function showVisibleProfiles() {
   const visible = Ruin.visibleTiles(level, hero);
   const knownEnemies = new Map(level.objects.filter(object => object.type === "enemy" && !cleared.has(object) &&
-    visible.has(`${object.x},${object.y}`) && bestiary[object.profileId] && bestiaryStage(bestiary[object.profileId]))
+    visible.has(`${object.x},${object.y}`) && bestiaryEntry(object.profileId))
     .map(object => [object.profileId, object.name]));
   for (const [id, name] of knownEnemies) actions.append(button(`${name} nachschlagen`, () => openBestiary(id)));
 }
@@ -1031,10 +1035,11 @@ function renderFaces() {
     values.className = "face-values";
     values.textContent = ability ? [Rules.impact(ability, stats).join(" / "), ability.effect].filter(Boolean).join(" ") : "";
     face.append(top, ability?.name ?? "Leer", values);
-    if (ability?.trait) {
+    const traitText = ability && Rules.actionTrait(ability);
+    if (traitText) {
       const trait = document.createElement("span");
       trait.className = "face-values";
-      trait.textContent = ability.trait;
+      trait.textContent = traitText;
       face.append(trait);
     }
     if (ability) face.title = Rules.actionDetail(ability);
@@ -1075,7 +1080,7 @@ function renderAbilityInspector() {
   Rules.impact(ability, stats).forEach((amount, index) => {
     const row = document.createElement("div");
     const range = document.createElement("dt");
-    range.textContent = ["W20: 1–6", "W20: 7–15", "W20: 16–20"][index];
+    range.textContent = `W20: ${Rules.rollBands[index].join("–")}`;
     const value = document.createElement("dd");
     value.textContent = `${amount} ${ability.effect}`;
     row.append(range, value);
@@ -1198,7 +1203,10 @@ function render() {
 
       renderSeedSetup();
       for (const candidate of classes) {
-        const start = button(`${candidate.name} · ${candidate.summary}`, () => beginRun(candidate));
+        const counts = new Map();
+        for (const id of candidate.faces) counts.set(id, (counts.get(id) ?? 0) + 1);
+        const summary = [...counts].map(([id, count]) => `${count > 1 ? `${count}× ` : ""}${Rules.actions[id].name}`).join(" · ");
+        const start = button(`${candidate.name} · ${summary}`, () => beginRun(candidate));
         start.className = "start-class";
         actions.append(start);
       }
@@ -1579,6 +1587,7 @@ Promise.all([RoomFiles.load(), Ruin.loadArt()]).then(([saved]) => {
   bestiary = saved.bestiary ?? {};
   ownRooms = saved.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
   const bundled = RoomFiles.decode(EmberLabyrinth);
+  enemyChoices = RoomFiles.enemyChoices([...saved.rooms.map(entry => entry.room), ...bundled.rooms]);
   const bundledRooms = bundled.rooms.map(RoomFiles.playable);
   campaigns.set("emberLabyrinth", { name: bundled.name, rooms: bundledRooms, links: bundled.links,
     ready: RoomFiles.campaignIssues(bundledRooms, bundled.links).length === 0 });

@@ -202,8 +202,8 @@ function renderGrid() {
     const marker = `${placed?.options ? "?" : ""}${placed?.required ? "⚑" : ""}`;
     if (marker) cell.dataset.marker = marker;
     cell.tabIndex = index === activeCell ? 0 : -1;
-    cell.setAttribute("aria-label", `Feld ${x + 1}, ${y + 1} · ${RoomFiles.tiles[tile]}${label ? ` · ${label}` : ""}`);
-    cell.title = label || RoomFiles.tiles[tile];
+    cell.setAttribute("aria-label", `Feld ${x + 1}, ${y + 1} · ${Ruin.tiles[tile].name}${label ? ` · ${label}` : ""}`);
+    cell.title = label || Ruin.tiles[tile].name;
     cell.addEventListener("focus", () => {
       if (grid.children[activeCell]) grid.children[activeCell].tabIndex = -1;
       activeCell = index;
@@ -235,11 +235,11 @@ function addBrush(parent, type, value, label) {
   byId(parent).append(button);
 }
 addBrush("objects", "inspect", "", "Ansehen / bearbeiten");
-Object.entries(RoomFiles.tiles).forEach(([value, name]) => addBrush("tiles", "tile", value, name));
+Object.entries(Ruin.tiles).forEach(([value, tile]) => addBrush("tiles", "tile", value, tile.name));
 addBrush("objects", "start", "", "Startpunkt");
 addBrush("objects", "exit", "", "Ausgang");
 addBrush("objects", "chest", "", "Truhe");
-Object.entries(Ruin.enemies).forEach(([value, enemy]) => addBrush("objects", "enemy", value, enemy.name));
+Object.entries(Rules.enemies).forEach(([value, enemy]) => addBrush("objects", "enemy", value, enemy.name));
 addBrush("objects", "custom-enemy", "", "Eigenes Gegnerprofil");
 addBrush("objects", "enemy-pool", "", "Zufallsgegner");
 addBrush("objects", "required", "", "Pflichtgegner umschalten");
@@ -247,7 +247,7 @@ addBrush("objects", "clear", "", "Platzierung löschen");
 
 function enemyLabel(placement) {
   return placement.options ? "Zufallsgegner"
-    : (placement.profile ?? Ruin.enemies[placement.kind]).name;
+    : Rules.enemyProfile(placement).name;
 }
 
 function showEnemyProfile(placement, cell) {
@@ -262,9 +262,9 @@ function showEnemyProfile(placement, cell) {
   const single = profiles.length === 1;
   byId("profile-stats").textContent = single ? "" : `${profiles.length} mögliche Gegner`;
   byId("profile-actions").replaceChildren(...profiles.flatMap(choice => {
-    const enemy = Ruin.enemy(choice.kind, choice.profile ? { profile: choice.profile } : undefined);
+    const enemy = Rules.enemyProfile(choice);
     const stats = document.createElement("dd");
-    stats.textContent = `${Ruin.ranks[enemy.rank].name} · ${enemy.health} LP · Initiative ${enemy.initiative} · ${enemy.gold} Gold · Kompendium ${enemy.milestones.join(" / ")}`;
+    stats.textContent = `${Rules.ranks[enemy.rank].name} · ${enemy.health} LP · Initiative ${enemy.initiative} · ${enemy.gold} Gold · Kompendium ${enemy.milestones.join(" / ")}`;
     const heading = document.createElement("dt");
     heading.textContent = enemy.name;
     if (single) byId("profile-stats").textContent = stats.textContent;
@@ -279,34 +279,29 @@ function showEnemyProfile(placement, cell) {
 }
 
 const enemyEditor = byId("enemy-editor");
-const enemyStats = ["health", "initiative", "power", "gold"];
+const enemyStats = Object.keys(Rules.enemyStatLimits);
+for (const [stat, [min, max]] of Object.entries(Rules.enemyStatLimits)) {
+  const input = byId(`enemy-${stat}`);
+  input.min = min;
+  input.max = max;
+}
 const milestoneInputs = ["entry", "actions", "stats"].map(key => byId(`milestone-${key}`));
+for (const input of milestoneInputs) input.max = Rules.enemyMilestoneLimit;
 const enemyMoves = Object.entries(Rules.actions).map(([id, action]) => {
   const label = document.createElement("label");
   const input = document.createElement("input");
   input.type = "number";
   input.min = 0;
-  input.max = 5;
+  input.max = Rules.enemyWeightLimit;
   label.append(action.name, input);
   byId("enemy-moves").append(label);
   return [id, input];
 });
-byId("enemy-rank").replaceChildren(...Object.entries(Ruin.ranks).map(([id, rank]) => new Option(rank.name, id)));
-byId("enemy-hue").replaceChildren(...Object.entries(Ruin.hues).map(([id, name]) => new Option(name, id)));
+byId("enemy-weight-help").textContent = `Verteile bis zu ${Rules.enemyWeightLimit} Gewichtspunkte auf mindestens ${Rules.enemyActionMinimum} Aktionen. 0 nimmt eine Aktion aus dem Profil.`;
+byId("enemy-rank").replaceChildren(...Object.entries(Rules.ranks).map(([id, rank]) => new Option(rank.name, id)));
+byId("enemy-hue").replaceChildren(...Object.entries(Rules.hues).map(([id, name]) => new Option(name, id)));
 byId("enemy-reward").replaceChildren(new Option("Keine", ""), ...Object.entries(Rules.actions)
   .map(([id, ability]) => new Option(ability.name, id)));
-
-function enemyChoices() {
-  const choices = new Map(Object.keys(Ruin.enemies).map(kind => [kind, { kind }]));
-  for (const { room } of data.rooms) {
-    for (const object of room.objects.filter(object => object.type === "enemy")) {
-      for (const choice of object.options ?? [object]) {
-        if (choice.profile) choices.set(choice.profile.id, { profile: choice.profile });
-      }
-    }
-  }
-  return choices;
-}
 
 function setMilestones(counts) {
   milestoneInputs.forEach((input, i) => { input.value = counts[i]; });
@@ -314,18 +309,18 @@ function setMilestones(counts) {
 
 function fillEnemyProfile() {
   const choice = editedEnemy.choices.get(byId("enemy-base").value);
-  const enemy = Ruin.enemy(choice.kind, choice.profile ? { profile: choice.profile } : undefined);
+  const enemy = Rules.enemyProfile(choice);
   byId("enemy-name").value = enemy.name;
   byId("enemy-rank").value = enemy.rank;
   byId("enemy-hue").value = enemy.hue;
   byId("enemy-reward").value = enemy.rewards?.[0] ?? "";
   for (const key of enemyStats) byId(`enemy-${key}`).value = enemy[key];
   setMilestones(enemy.milestones);
-  for (const [id, input] of enemyMoves) input.value = enemy.attacks.filter(move => move === id).length;
+  for (const [id, input] of enemyMoves) input.value = enemy.actionWeights[id] ?? 0;
 }
 
 function openEnemyEditor(point, index, placement, poolMode) {
-  const choices = enemyChoices();
+  const choices = RoomFiles.enemyChoices(data.rooms.map(entry => entry.room));
   editedEnemy = { point, index, choices, poolMode };
   const existing = new Set((placement?.options ?? (placement ? [placement] : [])).map(choice => choice.profile?.id ?? choice.kind));
   byId("enemy-editor-title").textContent = poolMode ? "Zufallsgegner" : "Gegnerprofil";
@@ -367,7 +362,7 @@ function saveEnemyPlacement(choice) {
 }
 
 byId("enemy-base").addEventListener("change", fillEnemyProfile);
-byId("enemy-rank").addEventListener("change", event => setMilestones(Ruin.ranks[event.target.value].milestones));
+byId("enemy-rank").addEventListener("change", event => setMilestones(Rules.ranks[event.target.value].milestones));
 byId("enemy-cancel").addEventListener("click", () => enemyEditor.close());
 byId("use-enemy-base").addEventListener("click", () => saveEnemyPlacement(editedEnemy.choices.get(byId("enemy-base").value)));
 byId("enemy-form").addEventListener("submit", event => {
@@ -380,12 +375,16 @@ byId("enemy-form").addEventListener("submit", event => {
       return;
     }
     const reward = byId("enemy-reward").value;
+    const rank = byId("enemy-rank").value;
+    const milestones = milestoneInputs.map(input => input.valueAsNumber);
+    const useRankMilestones = milestones.every((count, i) => count === Rules.ranks[rank].milestones[i]);
     const profile = RoomFiles.readEnemyProfile({
       id: `custom-${crypto.randomUUID()}`, name: byId("enemy-name").value,
-      rank: byId("enemy-rank").value, hue: byId("enemy-hue").value,
+      rank, hue: byId("enemy-hue").value,
       ...Object.fromEntries(enemyStats.map(key => [key, byId(`enemy-${key}`).valueAsNumber])),
-      milestones: milestoneInputs.map(input => input.valueAsNumber),
-      attacks: enemyMoves.flatMap(([id, input]) => Array(input.valueAsNumber || 0).fill(id)),
+      ...(useRankMilestones ? {} : { milestones }),
+      actionWeights: Object.fromEntries(enemyMoves.map(([id, input]) => [id, input.valueAsNumber || 0])
+        .filter(([, weight]) => weight !== 0)),
       ...(reward ? { rewards: [reward] } : {}),
     });
     saveEnemyPlacement({ profile });

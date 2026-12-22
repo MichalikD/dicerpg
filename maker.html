@@ -6,8 +6,8 @@
   <title>Mapmaker · Dice RPG</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="maker.css">
-  <script defer src="ruin.js"></script>
   <script defer src="rules.js"></script>
+  <script defer src="ruin.js"></script>
   <script defer src="rooms.js"></script>
   <script defer src="maker.js"></script>
 </head>
@@ -104,22 +104,22 @@
             <label>Farbe <select id="enemy-hue"></select></label>
           </div>
           <div class="maker-tools">
-            <label>LP <input id="enemy-health" type="number" min="1" max="200"></label>
-            <label>Initiative <input id="enemy-initiative" type="number" min="0" max="20"></label>
-            <label>Schadensbonus <input id="enemy-power" type="number" min="-3" max="10"></label>
-            <label>Gold <input id="enemy-gold" type="number" min="0" max="50"></label>
+            <label>LP <input id="enemy-health" type="number"></label>
+            <label>Initiative <input id="enemy-initiative" type="number"></label>
+            <label>Schadensbonus <input id="enemy-power" type="number"></label>
+            <label>Gold <input id="enemy-gold" type="number"></label>
           </div>
           <fieldset>
             <legend>Siege bis zur Freischaltung</legend>
             <div class="maker-tools">
-              <label>Eintrag <input id="milestone-entry" type="number" min="1" max="200"></label>
-              <label>Aktionen <input id="milestone-actions" type="number" min="1" max="200"></label>
-              <label>Werte <input id="milestone-stats" type="number" min="1" max="200"></label>
+              <label>Eintrag <input id="milestone-entry" type="number" min="1"></label>
+              <label>Aktionen <input id="milestone-actions" type="number" min="1"></label>
+              <label>Werte <input id="milestone-stats" type="number" min="1"></label>
             </div>
           </fieldset>
           <fieldset>
             <legend>Aktionsgewichte</legend>
-            <p>Wähle mindestens drei Aktionen. 0 nimmt eine Aktion aus dem Profil.</p>
+            <p id="enemy-weight-help"></p>
             <div id="enemy-moves" class="maker-tools"></div>
           </fieldset>
           <label for="enemy-reward">Besondere Fähigkeit als Beute</label>
