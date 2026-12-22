@@ -41,9 +41,6 @@
         <label for="room-theme">Umgebung</label>
         <select id="room-theme">
           <option value="">Automatisch</option>
-          <option value="moss">Moos</option>
-          <option value="deep">Schiefer</option>
-          <option value="ember">Glut</option>
         </select>
         <fieldset>
           <legend>Raumgröße</legend>
@@ -93,16 +90,9 @@
     <dialog id="enemy-editor" aria-labelledby="enemy-editor-title">
       <form id="enemy-form">
         <h2 id="enemy-editor-title">Gegnerprofil</h2>
-        <div id="enemy-profile-fields">
-          <label for="enemy-base">Vorlage</label>
+        <fieldset id="enemy-profile-fields">
+          <label for="enemy-base">Gegnertyp</label>
           <select id="enemy-base"></select>
-          <button id="use-enemy-base" type="button">Vorlage unverändert platzieren</button>
-          <label for="enemy-name">Name</label>
-          <input id="enemy-name" maxlength="60">
-          <div class="maker-tools">
-            <label>Rang <select id="enemy-rank"></select></label>
-            <label>Farbe <select id="enemy-hue"></select></label>
-          </div>
           <div class="maker-tools">
             <label>LP <input id="enemy-health" type="number"></label>
             <label>Initiative <input id="enemy-initiative" type="number"></label>
@@ -110,21 +100,17 @@
             <label>Gold <input id="enemy-gold" type="number"></label>
           </div>
           <fieldset>
-            <legend>Siege bis zur Freischaltung</legend>
-            <div class="maker-tools">
-              <label>Eintrag <input id="milestone-entry" type="number" min="1"></label>
-              <label>Aktionen <input id="milestone-actions" type="number" min="1"></label>
-              <label>Werte <input id="milestone-stats" type="number" min="1"></label>
-            </div>
-          </fieldset>
-          <fieldset>
             <legend>Aktionsgewichte</legend>
             <p id="enemy-weight-help"></p>
-            <div id="enemy-moves" class="maker-tools"></div>
+            <ul id="enemy-moves"></ul>
+            <div class="maker-tools">
+              <select id="enemy-add-action" aria-label="Aktion für den Pool"></select>
+              <button type="button" id="enemy-add-move">Hinzufügen</button>
+            </div>
           </fieldset>
-          <label for="enemy-reward">Besondere Fähigkeit als Beute</label>
-          <select id="enemy-reward"></select>
-        </div>
+          <label for="enemy-loot">Loot</label>
+          <select id="enemy-loot"></select>
+        </fieldset>
         <fieldset id="enemy-pool-fields" hidden>
           <legend>Mögliche Gegner</legend>
           <p>Wähle 2–20 Profile. Der Run-Seed bestimmt, welcher Gegner hier steht.</p>

@@ -36,35 +36,77 @@ const Rules = (() => {
     heavyBlow: { name: "Schwerer Schlag", symbol: "⚔", impact: [8, 9, 10], effect: "Schaden" },
     emberStrike: { name: "Gluthieb", symbol: "🔥", impact: [3, 4, 5], effect: "Schaden",
       status: "burn", threshold: 7, needsHit: true },
+    allOrNothing: { name: "Alles oder nichts", symbol: "⚖", effect: "LP-Verlust", lifeLoss: [
+      { from: 1, self: 90, target: 0 },
+      { from: 6, self: 50, target: 50 },
+      { from: 16, self: 0, target: 100 },
+    ] },
   };
   const defaultActionWeights = { strike: 1, powerStrike: 1, windUp: 1 };
   const enemyActionMinimum = 3;
   const enemyWeightLimit = 40;
-  const enemyMilestoneLimit = 200;
   const enemyStatLimits = { health: [1, 200], initiative: [0, 20], power: [-3, 10], gold: [0, 50] };
   const ranks = {
     standard: { name: "Standard", milestones: [5, 10, 20] },
     elite: { name: "Elite", milestones: [2, 4, 8] },
     boss: { name: "Boss", milestones: [1, 2, 3] },
   };
-  const hues = { moss: "Moos", stone: "Stein", basalt: "Basalt", ember: "Glut", deep: "Schiefer" };
+  const hues = { moss: "Moos", stone: "Stein", basalt: "Basalt", ember: "Glut", deep: "Schiefer", frost: "Frost", mob: "Neutral" };
+  const mossling = { family: "moss", name: "Moosling", health: 13, initiative: 0, power: -1,
+    hue: "moss", gold: 3, actionWeights: { strike: 2, powerStrike: 1, windUp: 1 } };
+  const stoneCrawler = { family: "stone", name: "Steinkriecher", health: 18, initiative: 0, power: 0,
+    hue: "stone", gold: 4, actionWeights: { strike: 2, powerStrike: 1, windUp: 1 } };
+  const basaltCrawler = { family: "basalt", name: "Basaltkriecher", health: 15, initiative: 0, power: -1,
+    hue: "basalt", gold: 3, actionWeights: { prepareBreakingStrike: 1, strike: 3, powerStrike: 1 } };
+  const cinderWalker = { family: "ember", name: "Glutläufer", health: 14, initiative: 1, power: -1,
+    hue: "ember", gold: 4, actionWeights: { emberStrike: 2, strike: 1, windUp: 1 } };
+  const slateCreeper = { family: "deep", name: "Schieferkriecher", health: 17, initiative: 0, power: -1,
+    hue: "deep", gold: 4, actionWeights: { strike: 2, powerStrike: 1, armoredStance: 1 } };
+  const frostGhost = { family: "frost", name: "Frostgeist", health: 12, initiative: 1, power: -1,
+    hue: "frost", gold: 4, actionWeights: { coldCrystal: 1, strike: 2, windUp: 1 } };
+  const mobScout = { family: "mob", name: "Mob-Späher", health: 9, initiative: 0, power: -1,
+    hue: "mob", gold: 2, actionWeights: { strike: 4, powerStrike: 1, windUp: 1 } };
   const enemies = {
-    mossling: { name: "Moosling", health: 13, initiative: 0, power: -1, hue: "moss", gold: 3, actionWeights: { strike: 2, powerStrike: 1, windUp: 1 } },
-    stoneSentinel: { rank: "elite", name: "Steinwächter", health: 21, initiative: 2, power: 0, hue: "stone", gold: 6, actionWeights: { strike: 1, powerStrike: 1, windUp: 2 } },
-    cinderWalker: { name: "Glutläufer", health: 14, initiative: 1, power: -1, hue: "ember", gold: 4, actionWeights: { emberStrike: 2, strike: 1, windUp: 1 } },
-    basaltBreaker: { rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, hue: "basalt", gold: 5, actionWeights: { prepareBreakingStrike: 1, strike: 2, powerStrike: 1 } },
-    slateCreeper: { name: "Schieferkriecher", health: 17, initiative: 0, power: -1, hue: "deep", gold: 4, actionWeights: { strike: 2, powerStrike: 1, armoredStance: 1 } },
-    flameSentinel: { rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, hue: "ember", gold: 6, actionWeights: { emberStrike: 2, windUp: 1, strike: 1 }, rewards: ["coolingBlast"] },
-    depthSentinel: { rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, hue: "deep", gold: 7, actionWeights: { armoredStance: 1, powerStrike: 1, strike: 1 }, rewards: ["lifeSpring"] },
-    rootColossus: { rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, hue: "stone", gold: 10, actionWeights: { strike: 1, emberStrike: 1, powerStrike: 1, windUp: 1 } },
-    mob: { rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, hue: "moss", gold: 10, actionWeights: { strike: 4 } },
+    mossling,
+    mossSentinel: { ...mossling, rank: "elite", name: "Mooswächter", health: 20, power: 0, gold: 6,
+      actionWeights: { ...mossling.actionWeights, windUp: 2 } },
+    rootColossus: { ...mossling, rank: "boss", name: "Wurzelkoloss", health: 30, initiative: 2, power: 1, gold: 10,
+      actionWeights: { strike: 1, emberStrike: 1, powerStrike: 1, windUp: 1 } },
+    stoneCrawler,
+    stoneSentinel: { ...stoneCrawler, rank: "elite", name: "Steinwächter", health: 21, initiative: 2, gold: 6,
+      actionWeights: { strike: 1, powerStrike: 1, windUp: 2 } },
+    stoneColossus: { ...stoneCrawler, rank: "boss", name: "Steinkoloss", health: 36, power: 2, gold: 12,
+      actionWeights: { ...stoneCrawler.actionWeights, windUp: 3 }, loot: [{ kind: "ability", id: "ironShield" }] },
+    basaltCrawler,
+    basaltBreaker: { ...basaltCrawler, rank: "elite", name: "Basaltbrecher", health: 19, initiative: 1, power: 0, gold: 5,
+      actionWeights: { ...basaltCrawler.actionWeights, strike: 2 } },
+    basaltColossus: { ...basaltCrawler, rank: "boss", name: "Basaltkoloss", health: 32, power: 1, gold: 11,
+      actionWeights: { ...basaltCrawler.actionWeights, prepareBreakingStrike: 3 }, loot: [{ kind: "ability", id: "breakingStrike" }] },
+    cinderWalker,
+    flameSentinel: { ...cinderWalker, rank: "elite", name: "Glutwächter", health: 20, initiative: 2, power: 0, gold: 6,
+      actionWeights: { emberStrike: 2, windUp: 1, strike: 1 }, loot: [{ kind: "ability", id: "coolingBlast" }] },
+    emberColossus: { ...cinderWalker, rank: "boss", name: "Glutkoloss", health: 27, initiative: 3, power: 1, gold: 11,
+      actionWeights: { ...cinderWalker.actionWeights, emberStrike: 4 }, loot: [{ kind: "ability", id: "emberLance" }] },
+    slateCreeper,
+    depthSentinel: { ...slateCreeper, rank: "elite", name: "Tiefenwächter", health: 26, initiative: 2, power: 1, gold: 7,
+      actionWeights: { armoredStance: 1, powerStrike: 1, strike: 1 }, loot: [{ kind: "ability", id: "lifeSpring" }] },
+    depthColossus: { ...slateCreeper, rank: "boss", name: "Tiefenkoloss", health: 36, initiative: 2, power: 1, gold: 12,
+      actionWeights: { ...slateCreeper.actionWeights, armoredStance: 3 }, loot: [{ kind: "ability", id: "armoredStance" }] },
+    frostGhost,
+    frostWarden: { ...frostGhost, rank: "elite", name: "Frostwächter", health: 19, initiative: 2, power: 0, gold: 6,
+      actionWeights: { ...frostGhost.actionWeights, coldCrystal: 2 }, loot: [{ kind: "ability", id: "coolingBlast" }] },
+    frostLord: { ...frostGhost, rank: "boss", name: "Frostfürst", health: 29, initiative: 2, power: 1, gold: 11,
+      actionWeights: { ...frostGhost.actionWeights, coldCrystal: 3 }, loot: [{ kind: "ability", id: "coldCrystal" }] },
+    mobScout,
+    mobVeteran: { ...mobScout, rank: "elite", name: "Mob-Veteran", health: 15, initiative: 1, power: 0, gold: 5 },
+    mob: { ...mobScout, rank: "boss", name: "Mob", health: 20, initiative: 2, power: 1, gold: 10 },
   };
 
-  function enemyProfile({ kind, profile }) {
-    const definition = profile ?? (Object.hasOwn(enemies, kind) ? enemies[kind] : null);
-    if (!definition) return null;
+  function enemyProfile({ kind, overrides }) {
+    if (!Object.hasOwn(enemies, kind)) return null;
+    const definition = enemies[kind];
     const rank = definition.rank ?? "standard";
-    return { ...definition, id: definition.id ?? kind, rank, milestones: definition.milestones ?? ranks[rank].milestones };
+    return { ...definition, ...overrides, id: kind, rank, milestones: ranks[rank].milestones };
   }
 
   const statuses = {
@@ -101,6 +143,9 @@ const Rules = (() => {
 
   function actionDetail(action) {
     if (action.detail) return action.detail;
+    if (action.lifeLoss) {
+      return "Die Abzüge werden aus den aktuellen LP berechnet und abgerundet. LP-Verlust umgeht Rüstung. Bei gleichzeitigem K. o. endet der Run.";
+    }
     if (action.prepares) return `Bereitet ${actions[action.prepares].name} für die nächste Aktion vor.`;
     if (action.effect === "Heilung") return "Stellt sofort LP bis zum Maximum wieder her.";
     if (action.effect === "Rüstung") {
@@ -124,6 +169,24 @@ const Rules = (() => {
     return action.status ? describeStatus(action, true, statuses[action.status].label) : "";
   }
 
+  function canGuard(action) {
+    return !action.lifeLoss;
+  }
+
+  function lossText(self, target, unit) {
+    if (self && self === target) return `Beide −${self} ${unit}`;
+    return [self ? `Selbst −${self} ${unit}` : "", target ? `Ziel −${target} ${unit}` : ""]
+      .filter(Boolean).join(" · ") || "Kein LP-Verlust";
+  }
+
+  function actionBands(action, stats) {
+    if (action.lifeLoss) return action.lifeLoss.map(({ from, self, target }, i) => ({
+      range: [from, (action.lifeLoss[i + 1]?.from ?? dice.w20 + 1) - 1],
+      text: lossText(self, target, "%"),
+    }));
+    return impact(action, stats).map((amount, i) => ({ range: rollBands[i], text: `${amount} ${action.effect}` }));
+  }
+
   function describeStatus(action, withThreshold = true, text = statuses[action.status].description) {
     return text + (action.needsHit ? " bei LP-Verlust" : "") +
       (withThreshold && action.threshold ? ` ab W20 ${action.threshold}` : "");
@@ -145,17 +208,20 @@ const Rules = (() => {
     return impact(action, { damage: opponent.power }).map(amount => action.effect === "Schaden" ? Math.max(1, amount) : amount);
   }
 
-  function enemyActions(opponent, { damage = true, seen } = {}) {
-    const choices = Object.keys(opponent.actionWeights ?? defaultActionWeights);
+  function enemyActions(opponent, { damage = true, observations = {}, observedOnly = false } = {}) {
+    const choices = [...new Set([...Object.keys(opponent.actionWeights ?? defaultActionWeights), ...Object.keys(observations)])];
     return choices.flatMap(id => {
-      const observed = seen?.[id];
-      if (seen && !observed) return [];
+      const observed = observations[id];
+      if (observedOnly && !observed) return [];
       const action = actions[id];
       if (!action) return [];
       const move = action.prepares ? actions[action.prepares] : action;
       const parts = [];
       if (action.prepares) parts.push(`Kündigt ${move.name} für den nächsten Zug an.`);
-      if (damage) {
+      if (move.lifeLoss) {
+        parts.push(damage ? actionBands(move).map(({ range, text }) => `W20 ${range.join("–")}: ${text}`).join(" · ")
+          : "Kann dem Anwender oder seinem Ziel einen Teil der aktuellen LP abziehen.");
+      } else if (damage) {
         const [low, , high] = enemyImpact(move, opponent);
         const range = low === high ? low : `${low}–${high}`;
         if (move.effect === "Schaden") parts.push(`${range} Schaden vor Rüstung.`);
@@ -165,7 +231,7 @@ const Rules = (() => {
         if (move.effect === "Heilung") parts.push("Heilt sich.");
         if (move.effect === "Rüstung") parts.push("Baut Rüstung auf.");
       }
-      if (move.status && (!seen || observed.includes(move.status))) parts.push(`${describeStatus(move, damage)}.`);
+      if (move.status && (!observedOnly || observed.includes(move.status))) parts.push(`${describeStatus(move, damage)}.`);
       return [{ name: action.name, detail: parts.join(" ") }];
     });
   }
@@ -242,6 +308,12 @@ const Rules = (() => {
   function actionOutcome(fight, actor, action, w20, rolled, guarded) {
     const isHero = actor === "hero";
     const target = isHero ? "enemy" : "hero";
+    if (action.lifeLoss) {
+      const { self, target: percent } = action.lifeLoss.findLast(band => w20 >= band.from);
+      const selfLoss = Math.floor(fight[actor] * self / 100);
+      const amount = Math.floor(fight[target] * percent / 100);
+      return { selfLoss, amount, extra: lossText(selfLoss, amount, "LP") };
+    }
     const source = combatFields[actor];
     const defense = combatFields[target];
     const strength = Math.max(0, rolled - (isHero && guarded ? guard.cost : 0));
@@ -284,7 +356,10 @@ const Rules = (() => {
     const defense = combatFields[target];
     const { amount, armor, effect } = outcome;
     fight[source.charged] = outcome.prepares ?? null;
-    if (action.effect === "Heilung") {
+    if (action.lifeLoss) {
+      fight[actor] -= outcome.selfLoss;
+      fight[target] -= amount;
+    } else if (action.effect === "Heilung") {
       fight[actor] += amount;
     } else if (action.effect === "Rüstung") {
       fight[source.armor] = amount;
@@ -318,6 +393,13 @@ const Rules = (() => {
       charged, heroCharged, enemyArmor, enemyArmorTurns, text, actor, target, impactText, tone, roll, detail };
   }
 
+  function lifeLossFrame(fight, text, actor, outcome, roll = null) {
+    const target = outcome.amount ? (actor === "hero" ? "enemy" : "hero") : actor;
+    const loss = outcome.amount || outcome.selfLoss;
+    const impactText = loss && !(outcome.amount && outcome.selfLoss) ? `−${loss} LP` : "";
+    return frame(fight, text, outcome.amount ? actor : null, target, impactText, loss ? "damage" : "support", roll, outcome.extra);
+  }
+
   function resolveBurn(fight, target, w20, frames, animate) {
     const burning = w20 < effects.extinguishAt;
     fight[`${target}Burning`] = burning;
@@ -343,7 +425,7 @@ const Rules = (() => {
   function performEnemyAction(fight, random, guarded) {
     const action = actions[fight.intent];
     const damage = action.effect === "Schaden";
-    const rolls = damage || action.effect === "Heilung" || (action.effect === "Rüstung" && armorDuration(action) > 0);
+    const rolls = action.lifeLoss || damage || action.effect === "Heilung" || (action.effect === "Rüstung" && armorDuration(action) > 0);
     const w20 = rolls ? 1 + Math.floor(random() * dice.w20) : null;
     const rolled = enemyImpact(action, fight.opponent)[rollTier(w20)] ?? 0;
     const outcome = actionOutcome(fight, "enemy", action, w20, rolled, guarded);
@@ -356,8 +438,10 @@ const Rules = (() => {
     const { amount, effect, extra } = outcome;
     const impactText = damage ? (amount ? `−${amount} LP` : "Geblockt") :
       action.effect === "Heilung" ? `+${amount} LP` : action.effect === "Rüstung" ? `${amount} Rüstung` : "";
-    return { ...frame(fight, text, damage ? "enemy" : null, damage ? "hero" : "enemy", impactText,
-      damage && amount ? "damage" : "support", rolls ? { w20 } : null, extra),
+    const animation = action.lifeLoss ? lifeLossFrame(fight, text, "enemy", outcome, { w20 })
+      : frame(fight, text, damage ? "enemy" : null, damage ? "hero" : "enemy", impactText,
+        damage && amount ? "damage" : "support", rolls ? { w20 } : null, extra);
+    return { ...animation,
       observation: { move: observed, effects: effect ? [effect] : [] } };
   }
 
@@ -365,6 +449,7 @@ const Rules = (() => {
     const before = frame(fight);
     const action = performEnemyAction(fight, random, false);
     if (!fight.hero) fight.phase = "lost";
+    else if (!fight.enemy) fight.phase = "reward";
     else advanceIntent(fight, random);
     return { round: fight.turn, before, frames: [action], reactionIndex: null };
   }
@@ -377,6 +462,7 @@ const Rules = (() => {
 
     const round = fight.turn;
     const ability = itemId || frozen ? null : abilityFor(fight);
+    if (guarded && !canGuard(ability)) return null;
     const before = frame(fight);
     const outcome = ability ? preview(fight, guarded) : null;
     let actionText;
@@ -415,7 +501,8 @@ const Rules = (() => {
       : shielded ? `${fight.armor} Rüstung` : frozen ? "Frost"
         : itemId === "potion" || ability?.effect === "Heilung" ? `+${healed} LP` : "";
     const damageAction = attacked || itemId === "bomb" || ability?.effect === "Schaden";
-    const frames = [frame(fight, guarded ? `Abfangen · ${actionText}` : actionText, attacked ? "hero" : null,
+    const frames = [ability?.lifeLoss ? lifeLossFrame(fight, actionText, "hero", outcome)
+      : frame(fight, guarded ? `Abfangen · ${actionText}` : actionText, attacked ? "hero" : null,
       damageAction ? "enemy" : "hero", impactText, frozen ? "frost" : damageAction ? "damage" : "support", null, abilityDetail)];
 
     function enemyResponse() {
@@ -433,10 +520,10 @@ const Rules = (() => {
         }
       }
 
-      if (!fight.enemy) {
-        fight.phase = "reward";
-      } else if (!fight.hero) {
+      if (!fight.hero) {
         fight.phase = "lost";
+      } else if (!fight.enemy) {
+        fight.phase = "reward";
       } else {
         fight.turn++;
         fight.phase = "ability";
@@ -461,6 +548,6 @@ const Rules = (() => {
   }
 
   return { baseStats, initialFaces, dice, rollBands, guard, effects, actions, ranks, hues, enemies, enemyProfile,
-    enemyActionMinimum, enemyWeightLimit, enemyMilestoneLimit, enemyStatLimits, actionDetail, actionTrait, beginFight, validRoll, commitRoll,
+    enemyActionMinimum, enemyWeightLimit, enemyStatLimits, actionDetail, actionTrait, actionBands, canGuard, beginFight, validRoll, commitRoll,
     reroll, abilityFor, rolledAmount, preview, resolve, impact, enemyActions, initiative, enemyOpening, items, canUseItem, potionRecovery, rollTier };
 })();

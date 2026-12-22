@@ -4,18 +4,31 @@ const RoomFiles = (() => {
   const storageKey = "dicerpg.mapmaker.v1";
   const cellKey = ({ x, y }) => `${x},${y}`;
   const lootPools = { items: "Verbrauchsitems", abilities: "W6-Fähigkeiten", mixed: "Items und Fähigkeiten" };
+  const lootTypes = {
+    item: { label: "Verbrauchsitems", catalog: Rules.items },
+    ability: { label: "W6-Fähigkeiten", catalog: Rules.actions },
+  };
+
+  function readLootEntry(entry) {
+    const { kind, id } = entry ?? {};
+    if (Object.hasOwn(lootTypes, kind) && Object.hasOwn(lootTypes[kind].catalog, id)) return { kind, id };
+    throw new Error("Die Beute ist unbekannt.");
+  }
 
   function readLoot(loot) {
     if (loot?.mode === "random" && Object.hasOwn(lootPools, loot.pool)) return { mode: "random", pool: loot.pool };
-    if (loot?.mode === "fixed") {
-      const catalog = loot.kind === "item" ? Rules.items : loot.kind === "ability" ? Rules.actions : {};
-      if (Object.hasOwn(catalog, loot.id)) return { mode: "fixed", kind: loot.kind, id: loot.id };
-    }
+    if (loot?.mode === "fixed") return { mode: "fixed", ...readLootEntry(loot) };
     throw new Error("Die Truhe enthält eine unbekannte Beute oder einen unbekannten Beutepool.");
   }
 
-  function lootName({ kind, id }) {
-    return (kind === "item" ? Rules.items : Rules.actions)[id].name;
+  function lootName({ kind, id, amount }) {
+    return kind === "gold" ? `${amount} Gold` : lootTypes[kind].catalog[id].name;
+  }
+
+  function lootDetail({ kind, id }) {
+    const entry = lootTypes[kind]?.catalog[id];
+    if (!entry) return "";
+    return kind === "ability" ? Rules.actionDetail(entry) : entry.summary;
   }
 
   function chestLabel(chest) {
@@ -26,7 +39,7 @@ const RoomFiles = (() => {
   const lootTiers = [
     { name: "Gewöhnlich", items: ["potion"], abilities: ["bladeStrike", "fireBurst", "raiseShield", "healing"] },
     { name: "Ungewöhnlich", items: ["salt"], abilities: ["bladeFeint", "coolingBlast", "coldCrystal"] },
-    { name: "Selten", items: ["bomb"], abilities: ["ironShield", "emberLance", "lifeSpring"] },
+    { name: "Selten", items: ["bomb"], abilities: ["ironShield", "emberLance", "lifeSpring", "allOrNothing"] },
   ];
 
   function lootQuality(w20) {
@@ -174,47 +187,35 @@ const RoomFiles = (() => {
     };
   }
 
-  function readEnemyProfile(value) {
-    const name = typeof value?.name === "string" ? value.name.trim() : "";
-    const { id, rank, hue, health, initiative, power, gold, actionWeights, milestones, rewards } = value ?? {};
-    const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
-    const entries = actionWeights && typeof actionWeights === "object" && !Array.isArray(actionWeights)
-      ? Object.entries(actionWeights) : [];
-    if (entries.length < Rules.enemyActionMinimum || !entries.every(([move, weight]) => Object.hasOwn(Rules.actions, move) && within(weight, 1, Rules.enemyWeightLimit)) ||
-      entries.reduce((sum, [, weight]) => sum + weight, 0) > Rules.enemyWeightLimit) {
-      throw new Error(`Verteile bis zu ${Rules.enemyWeightLimit} ganze Gewichtspunkte auf mindestens ${Rules.enemyActionMinimum} bekannte Aktionen.`);
-    }
-    if (!name || name.length > 60 || typeof id !== "string" ||
-      !/^custom-[a-f0-9-]{36}$/.test(id) || !Object.hasOwn(Rules.ranks, rank) || !Object.hasOwn(Rules.hues, hue) ||
-      !Object.entries(Rules.enemyStatLimits).every(([stat, range]) => within(value[stat], ...range)) ||
-      (milestones !== undefined && (!Array.isArray(milestones) || milestones.length !== Rules.ranks[rank].milestones.length ||
-        !milestones.every((count, i) => within(count, i ? milestones[i - 1] + 1 : 1, Rules.enemyMilestoneLimit)))) ||
-      (rewards !== undefined && (!Array.isArray(rewards) || rewards.length > 3 ||
-        !rewards.every(ability => Object.hasOwn(Rules.actions, ability))))) {
-      throw new Error("Prüfe den Namen, die Profilwerte und die drei ansteigenden Kompendiumsschwellen.");
-    }
-    return { id, name, rank, hue, health, initiative, power, gold, actionWeights: Object.fromEntries(entries),
-      ...(milestones ? { milestones: [...milestones] } : {}), ...(rewards?.length ? { rewards: [...rewards] } : {}) };
-  }
-
   function readEnemyChoice(choice) {
-    if (choice?.profile) return { profile: readEnemyProfile(choice.profile) };
-    const kind = choice?.kind;
-    if (Object.hasOwn(Rules.enemies, kind)) return { kind };
-    throw new Error("Ein Gegnerprofil ist unbekannt.");
-  }
+    const { kind, overrides } = choice ?? {};
+    if (!Object.hasOwn(Rules.enemies, kind)) throw new Error("Wähle einen vorhandenen Gegnertyp.");
+    if (overrides === undefined) return { kind };
+    if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+      throw new Error("Die Gegneranpassungen sind ungültig.");
+    }
 
-  function enemyChoices(rooms) {
-    const choices = new Map(Object.keys(Rules.enemies).map(kind => [kind, { kind }]));
-    for (const room of rooms) {
-      for (const object of room.objects) {
-        if (object.type !== "enemy") continue;
-        for (const choice of object.options ?? [object]) {
-          if (choice.profile) choices.set(choice.profile.id, { profile: choice.profile });
+    const changes = {};
+    for (const [field, value] of Object.entries(overrides)) {
+      if (Object.hasOwn(Rules.enemyStatLimits, field)) {
+        const [min, max] = Rules.enemyStatLimits[field];
+        if (!Number.isInteger(value) || value < min || value > max) throw new Error("Prüfe die Gegnerwerte.");
+        changes[field] = value;
+      } else if (field === "actionWeights") {
+        const entries = value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : [];
+        if (entries.length < Rules.enemyActionMinimum || !entries.every(([id, weight]) =>
+          Object.hasOwn(Rules.actions, id) && Number.isInteger(weight) && weight >= 1 && weight <= Rules.enemyWeightLimit)) {
+          throw new Error(`Wähle mindestens ${Rules.enemyActionMinimum} Aktionen und gib ihnen Gewichte von 1 bis ${Rules.enemyWeightLimit}.`);
         }
+        changes.actionWeights = Object.fromEntries(entries);
+      } else if (field === "loot") {
+        if (!Array.isArray(value) || value.length > 1) throw new Error("Wähle höchstens einen Eintrag als Gegner-Loot.");
+        changes.loot = value.map(readLootEntry);
+      } else {
+        throw new Error("Name, Rang und Aussehen sind durch den Gegnertyp festgelegt.");
       }
     }
-    return choices;
+    return Object.keys(changes).length ? { kind, overrides: changes } : { kind };
   }
 
   function readRoom(value) {
@@ -255,7 +256,7 @@ const RoomFiles = (() => {
     const cells = [...(start ? [start] : []), ...objects].map(cellKey);
     if (new Set(cells).size !== cells.length) throw new Error("Start und Objekte dürfen sich kein Feld teilen.");
     const stage = [1, 2].includes(value.stage) ? value.stage : 0;
-    const theme = ["moss", "deep", "ember"].includes(value.theme) ? value.theme : null;
+    const theme = Object.hasOwn(Ruin.themes, value.theme) ? value.theme : null;
     return { name: typeof value.name === "string" ? value.name.trim().slice(0, 60) : "", tiles: [...grid], start, objects,
       ...(stage ? { stage } : {}), ...(theme ? { theme } : {}) };
   }
@@ -265,20 +266,25 @@ const RoomFiles = (() => {
     if (!room.name.trim()) issues.push("Gib dem Raum einen Namen.");
     if (!room.start) issues.push("Setze einen Startpunkt.");
     if (!room.objects.some(object => object.type === "exit")) issues.push("Setze mindestens einen Ausgang.");
+    if (room.objects.some(object => object.type === "enemy" &&
+      (object.options ?? [object]).some(choice => !Object.hasOwn(Rules.enemies, choice.kind)))) {
+      issues.push("Ersetze unbekannte Gegner durch vorhandene Gegnertypen.");
+    }
     if (room.start) {
       if (!Ruin.walkable(room, room.start.x, room.start.y)) {
         issues.push("Der Startpunkt braucht begehbaren Boden.");
       } else {
         const queue = [room.start];
-        const seen = new Set([cellKey(room.start)]);
+        const landings = new Set([cellKey(room.start)]);
+        const seen = new Set(landings);
         for (const { x, y } of queue) {
           for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
-            const next = { x: x + dx, y: y + dy };
-            const key = cellKey(next);
-            if (!seen.has(key) && Ruin.walkable(room, next.x, next.y)) {
-              seen.add(key);
-              queue.push(next);
-            }
+            const path = Ruin.movementPath(room, { x, y }, { x: x + dx, y: y + dy });
+            for (const point of path) seen.add(cellKey(point));
+            const landing = path.at(-1);
+            if (!landing || landings.has(cellKey(landing))) continue;
+            landings.add(cellKey(landing));
+            queue.push(landing);
           }
         }
         const label = { exit: "Ausgang", chest: "Truhe", enemy: "Gegner" };
@@ -291,11 +297,11 @@ const RoomFiles = (() => {
   }
 
   function placeObjects(objects) {
-    return objects.map(object => {
-      if (object.type !== "enemy") return object;
-      const { kind, profile } = object.options?.[0] ?? object;
-      return Ruin.enemy(kind, { x: object.x, y: object.y, guardian: object.required,
-        ...(profile ? { profile } : {}), ...(object.options ? { options: object.options } : {}) });
+    return objects.flatMap(object => {
+      if (object.type !== "enemy") return [object];
+      const { kind, overrides } = object.options?.[0] ?? object;
+      if (!Object.hasOwn(Rules.enemies, kind)) return [];
+      return [Ruin.enemy(kind, { x: object.x, y: object.y, guardian: object.required, overrides, options: object.options })];
     });
   }
 
@@ -367,5 +373,6 @@ const RoomFiles = (() => {
     throw new Error("Wähle eine Raum- oder Kampagnendatei mit bis zu 30 Räumen.");
   }
 
-  return { lootPools, lootName, chestLabel, chestContents, lootQuality, widthLimit, heightLimit, load, save, recordEncounter, updateBestiary, deleteRoom, blank, enemyChoices, readEnemyProfile, readRoom, problems, placeObjects, playable, campaignExit, campaignIssues, decode };
+  return { lootPools, lootTypes, lootName, lootDetail, chestLabel, chestContents, lootQuality, widthLimit, heightLimit,
+    load, save, recordEncounter, updateBestiary, deleteRoom, blank, readEnemyChoice, readRoom, problems, placeObjects, playable, campaignExit, campaignIssues, decode };
 })();

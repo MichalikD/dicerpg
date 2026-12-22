@@ -139,6 +139,8 @@ let floor = runLevels[0];
 let level = floor.rooms[floor.entry];
 let roomKnowledge = new Map();
 let mapView = { x: 0, y: 0 };
+let mapMovement = null;
+let heroFacing = 1;
 let routeChoices = null;
 let hero = { ...level.start };
 let stats = { ...Rules.baseStats };
@@ -164,7 +166,6 @@ let notice = "";
 let journey = "class";
 let fight = null;
 let bestiary = {};
-let enemyChoices;
 let encounterNotes = {};
 let encounterRecorded = false;
 let queuedEnemies = [];
@@ -245,6 +246,7 @@ function beginCombat() {
 }
 
 function enterRoom(id, arrival) {
+  mapMovement = null;
   level = floor.rooms ? floor.rooms[id] : floor;
   hero = { ...(arrival ?? level.start) };
   if (!roomKnowledge.has(level)) roomKnowledge.set(level, new Set());
@@ -265,6 +267,8 @@ function enterLevel() {
 }
 
 function reset() {
+  mapMovement = null;
+  heroFacing = 1;
   if (fight) finishEncounterRecord(false);
   if (tutorial && previousDiceMode !== null) diceMode.value = previousDiceMode;
   tutorial = false;
@@ -482,6 +486,7 @@ function renderInventory() {
 }
 
 function openDeck() {
+  if (mapMovement) return;
   shopMessage = "";
   returnFromDeck = journey;
   journey = "deck";
@@ -529,14 +534,80 @@ function step(direction) {
 }
 
 function moveTo(next) {
-  const distance = Math.abs(hero.x - next.x) + Math.abs(hero.y - next.y);
-  if (fight || journey !== "explore" || distance !== 1 || !Ruin.walkable(level, next.x, next.y)) return;
+  if (fight || journey !== "explore" || mapMovement) return;
+  const path = Ruin.movementPath(level, hero, next);
+  if (!path.length || encounterAt(path[0])) return;
+  if (next.x !== hero.x) heroFacing = Math.sign(next.x - hero.x);
+  animateMapMovement(path);
+}
+
+function encounterAt(next) {
   const [enemy, ...others] = Ruin.nearbyEnemies(level, next, cleared);
-  if (enemy) {
-    queuedEnemies = others;
-    startFight(enemy);
-    return;
+  if (!enemy) return false;
+  queuedEnemies = others;
+  startFight(enemy);
+  return true;
+}
+
+function animateMapMovement(path) {
+  const movement = { pose: null, lit: null };
+  mapMovement = movement;
+  const instant = reducedMotion.matches;
+  const last = path.length - 1;
+  let index = 0;
+  let started;
+
+  function segmentAt(point) {
+    const ice = ({ x, y }) => Ruin.tiles[level.tiles[y][x]].slippery;
+    const sliding = ice(hero) || ice(point);
+    const duration = instant ? 0 : sliding ? (index === last ? 125 : index === 0 ? 105 : 82) : 150;
+    return { point, sliding, duration };
   }
+
+  let segment = segmentAt(path[0]);
+  function draw(now) {
+    if (mapMovement !== movement) return;
+    started ??= now;
+    while (now - started >= segment.duration) {
+      movement.pose = null;
+      movement.lit = null;
+      if (!enterTile(segment.point)) {
+        if (mapMovement === movement) mapMovement = null;
+        return;
+      }
+      if (++index === path.length) {
+        mapMovement = null;
+        render();
+        return;
+      }
+      if (encounterAt(path[index])) {
+        mapMovement = null;
+        return;
+      }
+      started += segment.duration;
+      segment = segmentAt(path[index]);
+    }
+
+    const { point, sliding, duration } = segment;
+    const progress = (now - started) / duration;
+    let distance = progress;
+    if (!sliding || last === 0) distance = progress * progress * (3 - 2 * progress);
+    else if (index === last) distance = 1 - (1 - progress) ** 1.5;
+    else if (index === 0) distance = progress * (.7 + .3 * progress);
+    const dx = point.x - hero.x;
+    const dy = point.y - hero.y;
+    const stride = [0, 1, 1, 0, 0, 2, 2, 0][Math.floor(progress * 8)];
+    movement.pose = { x: hero.x + dx * distance, y: hero.y + dy * distance, sliding, dx, dy, stride };
+    movement.lit ??= Ruin.visibleTiles(level, hero);
+    paintMap();
+    requestAnimationFrame(draw);
+  }
+
+  if (instant) draw(0);
+  else requestAnimationFrame(draw);
+}
+
+function enterTile(next) {
   const object = level.objects.find(item => item.x === next.x && item.y === next.y && !cleared.has(item));
   notice = "";
   hero = next;
@@ -547,7 +618,7 @@ function moveTo(next) {
     if (!health) {
       journey = "lost";
       renderAfterAction();
-      return;
+      return false;
     }
   }
   if (object?.type === "inscription") notice = object.text;
@@ -555,12 +626,12 @@ function moveTo(next) {
     routeChoices = object.choices;
     journey = "route";
     renderAfterAction();
-    return;
+    return false;
   }
   if (object?.type === "door") {
     if (!object.guarded || exitUnlocked()) {
       enterRoom(object.to, object.arrival);
-      return;
+      return false;
     }
     notice = "Ein Gegner versperrt den Ausgang.";
   }
@@ -578,7 +649,7 @@ function moveTo(next) {
       selectedChest = object;
       journey = "chest";
       renderAfterAction();
-      return;
+      return false;
     }
     notice = "Der Moosling bewacht den Vorrat.";
   }
@@ -597,10 +668,10 @@ function moveTo(next) {
       } else {
         followExit(transition);
       }
-      return;
+      return false;
     }
   }
-  render();
+  return true;
 }
 
 function followExit({ destination, shop, upgrade }) {
@@ -738,23 +809,20 @@ function takeChest(w20) {
   if (!chest || journey !== "chest" || cleared.has(chest)) return;
   const random = seededRandom(`loot:${floorIndex}:${level.name}:${chest.x},${chest.y}`);
   const quality = chest.loot?.mode === "random" ? RoomFiles.lootQuality(w20) : null;
-  const loot = [];
-  for (const entry of RoomFiles.chestContents(chest, random, id => (collection[id] ?? 0) < abilityCap, quality)) {
-    if (entry.kind === "item") {
-      inventory[entry.id] = (inventory[entry.id] ?? 0) + 1;
-      loot.push(RoomFiles.lootName(entry));
-    } else if (entry.kind === "gold") {
-      gold += entry.amount;
-      loot.push(`${entry.amount} Gold`);
-    } else if (collectAbility(entry.id)) {
-      loot.push(RoomFiles.lootName(entry));
-    }
-  }
+  const loot = RoomFiles.chestContents(chest, random, id => (collection[id] ?? 0) < abilityCap, quality)
+    .filter(collectLoot).map(RoomFiles.lootName);
   cleared.add(chest);
   const contents = loot.length ? loot.join(" · ") : "Diese Fähigkeiten sind bereits vollständig gesammelt.";
   lootMessage = quality ? `W20 ${w20} · ${quality.name} · ${contents}` : contents;
   journey = "loot";
   renderAfterAction();
+}
+
+function collectLoot(entry) {
+  if (entry.kind === "ability") return collectAbility(entry.id);
+  if (entry.kind === "item") inventory[entry.id] = (inventory[entry.id] ?? 0) + 1;
+  else if (entry.kind === "gold") gold += entry.amount;
+  return true;
 }
 
 function finishChest() {
@@ -877,9 +945,8 @@ function finishEncounterRecord(won) {
 
 function bestiaryEntry(id) {
   const entry = bestiary[id];
-  const choice = enemyChoices.get(id);
-  if (!entry || !choice) return null;
-  const profile = Rules.enemyProfile(choice);
+  const profile = Rules.enemyProfile({ kind: id });
+  if (!entry || !profile) return null;
   const stage = profile.milestones.filter(count => entry.wins >= count).length;
   return stage ? { id, profile, stage, wins: entry.wins, seen: entry.seen } : null;
 }
@@ -895,7 +962,7 @@ function renderBestiaryEntry() {
     : `${count} · ${stage === 1 ? "Alle Aktionen" : "Alle Werte"} ab ${profile.milestones[stage]}`;
   get("bestiary-stats").textContent = stage === 3
     ? `${profile.health} LP · Initiative ${profile.initiative} · ${profile.gold} Gold` : "";
-  const moves = Rules.enemyActions(profile, { damage: stage === 3, seen: stage === 1 ? seen : undefined });
+  const moves = Rules.enemyActions(profile, { damage: stage === 3, observations: seen, observedOnly: stage === 1 });
   get("bestiary-actions").replaceChildren(...moves.flatMap(action => {
     const term = document.createElement("dt");
     term.textContent = action.name;
@@ -906,6 +973,7 @@ function renderBestiaryEntry() {
 }
 
 function openBestiary(id) {
+  if (mapMovement) return;
   const entries = Object.keys(bestiary).map(bestiaryEntry).filter(Boolean)
     .sort((a, b) => a.profile.name.localeCompare(b.profile.name, "de"));
   const select = get("bestiary-enemy");
@@ -932,9 +1000,7 @@ function finishCombatTurn() {
     finishEncounterRecord(true);
     gold += fight.opponent.gold;
     const choices = battleRewards();
-    if (choices.length === 1 && collectAbility(choices[0])) {
-      battleLoot = `${Rules.actions[choices[0]].name} zur Sammlung hinzugefügt.`;
-    }
+    if (choices.length === 1) collectBattleLoot(choices[0]);
   }
   renderAfterAction();
 }
@@ -988,7 +1054,14 @@ function setHealth(id, amount, max) {
 }
 
 function battleRewards() {
-  return (fight.opponent.rewards ?? []).filter(id => (collection[id] ?? 0) < abilityCap);
+  return (fight.opponent.loot ?? []).filter(entry => entry.kind !== "ability" || (collection[entry.id] ?? 0) < abilityCap);
+}
+
+function collectBattleLoot(entry) {
+  if (!collectLoot(entry)) return false;
+  const name = RoomFiles.lootName(entry);
+  battleLoot = entry.kind === "ability" ? `${name} zur Sammlung hinzugefügt.` : `${name} eingepackt.`;
+  return true;
 }
 
 function clearRewardSelection() {
@@ -1077,15 +1150,15 @@ function renderAbilityInspector() {
   get("inspected-detail").textContent = Rules.actionDetail(ability);
   const tiers = get("inspected-tiers");
   tiers.replaceChildren();
-  Rules.impact(ability, stats).forEach((amount, index) => {
+  for (const { range: [min, max], text } of Rules.actionBands(ability, stats)) {
     const row = document.createElement("div");
     const range = document.createElement("dt");
-    range.textContent = `W20: ${Rules.rollBands[index].join("–")}`;
+    range.textContent = `W20: ${min}–${max}`;
     const value = document.createElement("dd");
-    value.textContent = `${amount} ${ability.effect}`;
+    value.textContent = text;
     row.append(range, value);
     tiers.append(row);
-  });
+  }
   if (!confirm.hidden) {
     const name = Rules.actions[rewardAbility].name;
     confirm.textContent = atCap ? "Bereits sechs Kopien gesammelt"
@@ -1325,9 +1398,10 @@ function render() {
     case "action": {
       const ability = Rules.abilityFor(fight);
       const { amount, extra } = Rules.preview(fight);
+      const canGuard = Rules.canGuard(ability);
       const tip = tutorial && fight.turn === 2 && !rerollTarget
         ? "Der schwere Schlag ist angekündigt. Wähle Ausspielen für die volle Wirkung oder Abfangen für Schutz ohne Zusatzeffekt." : "";
-      const title = ability.prepares ? ability.name : `${ability.name}: ${amount} ${ability.effect}`;
+      const title = ability.prepares || ability.lifeLoss ? ability.name : `${ability.name}: ${amount} ${ability.effect}`;
       showStep(title, [rollText(fight.roll), extra, tip].filter(Boolean).join(" · "));
       if (rerollTarget) {
         const target = rerollTarget;
@@ -1339,14 +1413,17 @@ function render() {
         back.id = "veto-back";
         actions.append(back);
       } else {
-        const guarded = Rules.preview(fight, true);
         const choices = document.createElement("div");
         choices.className = "combat-choices";
-        const guardEffect = ability.prepares ? "" : `${guarded.amount} ${ability.effect} · `;
-        const guardLabel = `Abfangen · ${guardEffect}bis zu ${Rules.guard.block} blocken`;
-        const guardAction = button(guardLabel, () => resolve(null, true));
-        guardAction.title = "Abfangen verwendet die Grundwirkung ohne Zusatzeffekte.";
-        choices.append(button("Ausspielen", () => resolve(), true), guardAction);
+        choices.append(button("Ausspielen", () => resolve(), true));
+        if (canGuard) {
+          const guarded = Rules.preview(fight, true);
+          const guardEffect = ability.prepares ? "" : `${guarded.amount} ${ability.effect} · `;
+          const guardLabel = `Abfangen · ${guardEffect}bis zu ${Rules.guard.block} blocken`;
+          const guardAction = button(guardLabel, () => resolve(null, true));
+          guardAction.title = "Abfangen verwendet die Grundwirkung ohne Zusatzeffekte.";
+          choices.append(guardAction);
+        }
         actions.append(choices);
         renderItemActions();
         if (fight.veto) {
@@ -1375,12 +1452,11 @@ function render() {
       const choices = battleLoot ? [] : battleRewards();
       showStep(`${fight.opponent.name} besiegt · +${fight.opponent.gold} Gold`, battleLoot ||
         (choices.length ? "Wähle deine Belohnung." : fight.opponent.boss ? "Das letzte Siegel ist gebrochen." : "Der Weg liegt vor dir."));
-      for (const id of choices) {
-        const ability = Rules.actions[id];
-        const choice = button(`${ability.name} aufnehmen`, () => {
-          if (collectAbility(id)) leaveBattle(`${ability.name} zur Sammlung hinzugefügt.`);
+      for (const entry of choices) {
+        const choice = button(`${RoomFiles.lootName(entry)} aufnehmen`, () => {
+          if (collectBattleLoot(entry)) leaveBattle();
         });
-          choice.title = Rules.actionDetail(ability);
+        choice.title = RoomFiles.lootDetail(entry);
         actions.append(choice);
       }
       if (!choices.length) actions.append(button(queuedEnemies.length ? `Nächster Kampf · ${queuedEnemies[0].name}` : "Weiter erkunden", () => leaveBattle(), true));
@@ -1492,19 +1568,20 @@ function paintMap() {
     return maximum < 0 ? Math.floor(maximum / 2)
       : Math.round(Math.max(0, Math.min(maximum, (tile + .5) * Ruin.size - viewport / 2)));
   };
+  const pose = mapMovement?.pose ?? hero;
   mapView = {
-    x: camera(hero.x, level.tiles[0].length, viewWidth),
-    y: camera(hero.y, level.tiles.length, viewHeight),
+    x: camera(pose.x, level.tiles[0].length, viewWidth),
+    y: camera(pose.y, level.tiles.length, viewHeight),
   };
-  const lit = Ruin.visibleTiles(level, hero);
+  const lit = mapMovement?.lit ?? Ruin.visibleTiles(level, hero);
   for (const tile of lit) known.add(tile);
   const time = reducedMotion.matches ? 0 : Math.floor(performance.now() / 120);
-  Ruin.paint(arena, level, hero, known, lit, cleared, exitUnlocked(), mapView, time);
+  Ruin.paint(arena, level, { ...pose, facing: heroFacing }, known, lit, cleared, exitUnlocked(), mapView, time);
 }
 
 new ResizeObserver(paintMap).observe(arena);
 window.setInterval(() => {
-  if (!fight && journey === "explore" && !document.hidden && !reducedMotion.matches) paintMap();
+  if (!fight && !mapMovement && journey === "explore" && !document.hidden && !reducedMotion.matches) paintMap();
 }, 120);
 
 arena.addEventListener("click", event => {
@@ -1587,7 +1664,6 @@ Promise.all([RoomFiles.load(), Ruin.loadArt()]).then(([saved]) => {
   bestiary = saved.bestiary ?? {};
   ownRooms = saved.rooms.map(entry => RoomFiles.playable(entry.room)).filter(Boolean);
   const bundled = RoomFiles.decode(EmberLabyrinth);
-  enemyChoices = RoomFiles.enemyChoices([...saved.rooms.map(entry => entry.room), ...bundled.rooms]);
   const bundledRooms = bundled.rooms.map(RoomFiles.playable);
   campaigns.set("emberLabyrinth", { name: bundled.name, rooms: bundledRooms, links: bundled.links,
     ready: RoomFiles.campaignIssues(bundledRooms, bundled.links).length === 0 });
